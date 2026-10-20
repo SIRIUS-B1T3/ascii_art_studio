@@ -1,0 +1,42 @@
+# framework ci github tarafından üretildi. Her platform KENDİ runner'ında derlenir (Nuitka/PyInstaller çapraz derleme yapmaz).
+# Linux paketi, runner'ın glibc'sine bağlanır: geniş uyumluluk için en ESKİ makul sürümde (ubuntu-22.04) derleyin.
+name: build
+on:
+  push: { tags: ["v*"] }
+  workflow_dispatch:
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+      - name: Sistem bağımlılıkları (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y patchelf ccache gcc
+      - name: Sistem bağımlılıkları (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ccache
+      - name: ccache önbelleği
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.ccache
+            ~/.cache/ccache
+            ~/Library/Caches/ccache
+          key: ccache-${{ runner.os }}-${{ hashFiles('**/framework.config.json', '**/*.py') }}
+          restore-keys: ccache-${{ runner.os }}-
+      - run: pip install "my-desktop-framework"
+      - run: framework build --archive
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.os }}
+          path: |
+            dist-app/*.tar.gz
+            dist-app/*.zip
