@@ -38,7 +38,7 @@ jobs:
             ~/Library/Caches/ccache
           key: ccache-${{ runner.os }}-${{ hashFiles('**/spectra.config.json', '**/*.py') }}
           restore-keys: ccache-${{ runner.os }}-
-      - run: pip install "https://github.com/SIRIUS-B1T3/spectra/releases/download/v0.5.8/spectra-0.5.8-py3-none-any.whl"
+      - run: pip install "https://github.com/SIRIUS-B1T3/spectra/releases/download/v0.5.9/spectra-0.5.9-py3-none-any.whl"
       - run: spectra build --archive
       - uses: actions/upload-artifact@v4
         with:
