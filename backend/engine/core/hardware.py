@@ -2,7 +2,7 @@ import shutil
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 
-from core.constants import DEFAULT_QUALITY, MAX_H264_DIM
+from backend.engine.core.constants import DEFAULT_QUALITY, MAX_H264_DIM
 
 # RGB → YUV dönüşümünü AÇIKÇA bt709/tv aralığında yap (metadata etiketiyle uyumlu olsun).
 _COLOR_CONV = "scale=out_color_matrix=bt709:out_range=tv"

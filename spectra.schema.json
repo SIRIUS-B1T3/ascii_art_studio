@@ -1,0 +1,761 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "spectra.config.json",
+  "description": "Spectra proje yapılandırması.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "IDE şeması (otomatik tamamlama için): \"./spectra.schema.json\"."
+    },
+    "app": {
+      "type": "object",
+      "description": "Uygulama kimliği.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Ters alan adı biçiminde kimlik. Veri dizini, tek-örnek kilidi ve bildirimlerde kullanılır.",
+          "default": "com.example.app"
+        },
+        "name": {
+          "type": "string",
+          "description": "Görünen ad: pencere başlığı varsayılanı ve çıktı dosya adı (boşluksuz).",
+          "default": "App"
+        },
+        "version": {
+          "type": "string",
+          "description": "Sürüm: arşiv adı ve manifest için.",
+          "default": "0.1.0"
+        },
+        "company": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Şirket/yayıncı adı. Windows ikilisinin sürüm bilgisine (CompanyName) yazılır; macOS Info.plist'e NSHumanReadableCopyright olarak yansır.",
+          "default": null
+        },
+        "copyright": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Telif metni (ör. '© 2026 Acme Inc.'). Windows sürüm bilgisi ve macOS Info.plist'e yazılır.",
+          "default": null
+        }
+      },
+      "additionalProperties": true
+    },
+    "window": {
+      "type": "object",
+      "description": "Pencere.",
+      "properties": {
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Pencere başlığı. Boşsa app.name.",
+          "default": null
+        },
+        "width": {
+          "type": "integer",
+          "description": "Başlangıç genişliği (mantıksal piksel).",
+          "default": 1000,
+          "minimum": 100
+        },
+        "height": {
+          "type": "integer",
+          "description": "Başlangıç yüksekliği (mantıksal piksel).",
+          "default": 700,
+          "minimum": 100
+        },
+        "min_width": {
+          "type": "integer",
+          "description": "En küçük genişlik.",
+          "default": 400,
+          "minimum": 0
+        },
+        "min_height": {
+          "type": "integer",
+          "description": "En küçük yükseklik.",
+          "default": 300,
+          "minimum": 0
+        },
+        "resizable": {
+          "type": "boolean",
+          "description": "Kullanıcı yeniden boyutlandırabilir.",
+          "default": true
+        },
+        "decorations": {
+          "type": "boolean",
+          "description": "false: çerçevesiz pencere. HTML'de `data-py-drag-region` ile sürükleme, `data-py-resize` ile boyutlandırma.",
+          "default": true
+        },
+        "transparent": {
+          "type": "boolean",
+          "description": "Saydam (RGBA) pencere; yuvarlak köşe için. Yalnız Linux'ta uygulanır. Uygulama kendi zeminini boyamalıdır.",
+          "default": false
+        },
+        "center": {
+          "type": "boolean",
+          "description": "Açılışta ekranın ortasına yerleştir.",
+          "default": true
+        },
+        "devtools": {
+          "type": "boolean",
+          "description": "Geliştirmede web denetçisi (sağ tık → İncele).",
+          "default": true
+        },
+        "devtools_in_prod": {
+          "type": "boolean",
+          "description": "Üretim paketinde de denetçiyi aç.",
+          "default": false
+        },
+        "icon": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Pencere simgesi yolu (proje köküne göre; Windows .ico, Linux .png).",
+          "default": null
+        },
+        "linux_backend": {
+          "type": "string",
+          "description": "GTK arka ucu. auto: çerçevesiz pencere + Wayland oturumunda XWayland (X11) seçilir.",
+          "default": "auto",
+          "enum": [
+            "auto",
+            "x11",
+            "wayland"
+          ]
+        },
+        "linux_gpu": {
+          "type": "string",
+          "description": "WebKitGTK render modu. native: dokunma · compat: DMABuf kapalı · software: kompozisyon da kapalı (CPU). auto: NVIDIA sürücüsü + eski WebKitGTK ise software, diğer durumlarda native.",
+          "default": "auto",
+          "enum": [
+            "auto",
+            "native",
+            "compat",
+            "software"
+          ]
+        },
+        "linux_transparent_clear": {
+          "type": "boolean",
+          "description": "Saydam pencerede her karede zemini temizle (yalnız kenar artefaktı görürseniz).",
+          "default": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "frontend": {
+      "type": "object",
+      "description": "Ön yüz (Vite).",
+      "properties": {
+        "dir": {
+          "type": "string",
+          "description": "Ön yüz dizini.",
+          "default": "frontend"
+        },
+        "dist": {
+          "type": "string",
+          "description": "Üretim çıktısı (frontend.dir'e göre).",
+          "default": "dist"
+        },
+        "dev_url": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Hazır bir dev sunucu adresi (boşsa `spectra dev` Vite'ı kendisi başlatır).",
+          "default": null
+        },
+        "dev_port": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Vite portu (boşsa serbest port).",
+          "default": null
+        },
+        "install_command": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Bağımlılık kurulumu.",
+          "default": [
+            "npm",
+            "install"
+          ]
+        },
+        "dev_command": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Dev sunucusu.",
+          "default": [
+            "npm",
+            "run",
+            "dev"
+          ]
+        },
+        "build_command": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Üretim derlemesi.",
+          "default": [
+            "npm",
+            "run",
+            "build"
+          ]
+        },
+        "types_out": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Otomatik üretilen RPC tip tanımları. null: üretme (saf HTML/JS şablonlarında dosya kirliliği olmasın).",
+          "default": "frontend/src/generated_api.d.ts"
+        },
+        "resources_ts_out": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Otomatik üretilen `Resources` sabitleri (TS). null: üretme.",
+          "default": "frontend/src/generated_resources.ts"
+        }
+      },
+      "additionalProperties": false
+    },
+    "backend": {
+      "type": "object",
+      "description": "Python arka planı.",
+      "properties": {
+        "entry": {
+          "type": "string",
+          "description": "Giriş dosyası (içinde `app = App()` ve `app.run()`).",
+          "default": "backend/main.py"
+        },
+        "resources_py_out": {
+          "type": "string",
+          "description": "Otomatik üretilen `Resources` sabitleri (Python).",
+          "default": "backend/generated_resources.py"
+        }
+      },
+      "additionalProperties": false
+    },
+    "prism": {
+      "type": "object",
+      "description": "Prism (DevKit) varsayılanları. Yalnız `spectra dev --inspect` ile ve yalnız geliştirmede etkindir; derlemelerde dışlanır.",
+      "properties": {
+        "profile": {
+          "type": "string",
+          "description": "Hangi kategorilerin izleneceği: minimal (hata+yaşam döngüsü) · balanced (+ipc,vfs) · performance (+döngü gecikmesi, süreç metrikleri) · deep (hepsi).",
+          "default": "balanced",
+          "enum": [
+            "minimal",
+            "balanced",
+            "performance",
+            "deep"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "plugins": {
+      "type": "object",
+      "description": "UI + Python eklentileri.",
+      "properties": {
+        "dir": {
+          "type": "string",
+          "description": "Eklenti dizini.",
+          "default": "plugins"
+        },
+        "enabled": {
+          "type": [
+            "string",
+            "array"
+          ],
+          "description": "'auto' = hepsi, ya da etkin eklenti kimlikleri listesi.",
+          "default": "auto",
+          "items": {
+            "type": "string"
+          }
+        },
+        "disabled": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Devre dışı eklenti kimlikleri.",
+          "default": []
+        }
+      },
+      "additionalProperties": false
+    },
+    "resources": {
+      "description": "Kaynak dizinleri (`res://`). Tek dizin nesnesi ya da mod/alias'lı liste.",
+      "default": {
+        "dir": "resources"
+      },
+      "oneOf": [
+        {
+          "type": "object",
+          "description": "Tek gömülü dizin.",
+          "properties": {
+            "dir": {
+              "type": "string",
+              "description": "Dizin.",
+              "default": "resources"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "description": "Tek kaynak dizini.",
+            "properties": {
+              "dir": {
+                "type": "string",
+                "description": "Proje köküne göre dizin.",
+                "default": "resources"
+              },
+              "mode": {
+                "type": "string",
+                "description": "embedded: ikiliye gömülür (RAM'den) · package: yanda tek .pak, tembel okunur (büyük medya) · copy: yanda gerçek dizin (kullanıcı düzenleyebilir).",
+                "default": "embedded",
+                "enum": [
+                  "embedded",
+                  "package",
+                  "copy"
+                ]
+              },
+              "alias": {
+                "type": "string",
+                "description": "`res://<alias>/…` öneki. 'res' = kök (önek yok). Boşsa: embedded→res, diğerleri→dizin adı.",
+                "default": null,
+                "pattern": "^[A-Za-z0-9_-]+$"
+              },
+              "target": {
+                "type": "string",
+                "description": "Yalnız copy: 'app' = çalıştırılabilirin yanı · 'user' = ilk açılışta kullanıcı veri dizinine tohumlanır (kurulum dizini salt okunur olabilir; kullanıcının düzenlemeleri ezilmez).",
+                "default": "app",
+                "enum": [
+                  "app",
+                  "user"
+                ]
+              },
+              "codegen": {
+                "type": "boolean",
+                "description": "false: bu dizin için `Resources.*` sabitleri üretilmez (binlerce medya dosyası için).",
+                "default": true
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      ]
+    },
+    "build": {
+      "type": "object",
+      "description": "Derleme (`spectra build`).",
+      "properties": {
+        "compiler": {
+          "type": "string",
+          "description": "nuitka: C'ye çevirir (hızlı çalışır, derleme ağır/yavaş) · pyinstaller: paketler (derleme hızlı, düşük bellek).",
+          "default": "nuitka",
+          "enum": [
+            "nuitka",
+            "pyinstaller"
+          ]
+        },
+        "mode": {
+          "type": "string",
+          "description": "standalone: klasör · onefile: tek dosya (açılışta geçici dizine açar).",
+          "default": "standalone",
+          "enum": [
+            "standalone",
+            "onefile"
+          ]
+        },
+        "embed": {
+          "type": "string",
+          "description": "Gömülü kaynakların taşınma biçimi. module: Base64 Python modülü (her yerde güvenli) · append: ham zip ikilinin sonuna (Base64 yok; yalnız Nuitka standalone).",
+          "default": "module",
+          "enum": [
+            "module",
+            "append"
+          ]
+        },
+        "output": {
+          "type": "string",
+          "description": "Çıktı dizini.",
+          "default": "dist-app"
+        },
+        "hooks": {
+          "type": "string",
+          "description": "before_build(ctx)/after_build(ctx) kancalarının dosyası.",
+          "default": "build.py"
+        },
+        "extra_args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Seçili derleyiciye ham bayraklar. Yanlış derleyiciye ait bayrak (ör. PyInstaller'da --low-memory) çökertmek yerine uyarıyla atlanır; derleyiciye özel bayraklar için nuitka_flags / pyinstaller_flags kullanın. Değerli bayraklarda `--bayrak=değer` biçimini yazın.",
+          "default": []
+        },
+        "nuitka_flags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "YALNIZ Nuitka'ya giden bayraklar (ör. --low-memory, --jobs=2).",
+          "default": []
+        },
+        "pyinstaller_flags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "YALNIZ PyInstaller'a giden bayraklar (ör. --collect-all=paket).",
+          "default": []
+        },
+        "include_modules": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Derlemeye ZORLA eklenecek modüller (dinamik import edilenler). Bayrak yerine ima modülüyle (`_fw_hidden.py`: normal import) eklenir; böylece Nuitka/PyInstaller bunları kendi import analiziyle izler (alt modüller dahil: `xml.etree.ElementTree`).",
+          "default": []
+        },
+        "exclude_modules": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Derlemeden dışlanacak modüller (ör. 'yt_dlp'). Nuitka: --nofollow-import-to · PyInstaller: --exclude-module.",
+          "default": []
+        },
+        "jobs": {
+          "type": [
+            "string",
+            "integer"
+          ],
+          "description": "Nuitka paralel iş sayısı. auto: boş belleğe göre (iş başına ~3 GiB).",
+          "default": "auto",
+          "pattern": "^auto$"
+        },
+        "lto": {
+          "type": "string",
+          "description": "Nuitka bağlantı zamanı optimizasyonu. auto: bellek < 16 GiB ise kapatır (LTO çok bellek yer).",
+          "default": "auto",
+          "enum": [
+            "auto",
+            "yes",
+            "no"
+          ]
+        },
+        "low_memory": {
+          "type": [
+            "string",
+            "boolean"
+          ],
+          "description": "Nuitka --low-memory. auto: boş bellek < 8 GiB ise açar.",
+          "default": "auto",
+          "pattern": "^auto$"
+        },
+        "upx": {
+          "type": "boolean",
+          "description": "Nuitka çıktısını UPX ile sıkıştırır (yalnız compiler: nuitka, upx PATH'te olmalı). VARSAYILAN KAPALI: bazı antivirüs yazılımları UPX ile sıkıştırılmış ikilileri yanlış pozitif olarak işaretler ve bazı Nuitka+UPX kombinasyonlarında ikili sessizce çalışmayabilir — açmadan önce hedef ortamda test edin. Kapalıyken de çıktı boyutu derleme sonunda bildirilir.",
+          "default": false
+        },
+        "signing": {
+          "type": "object",
+          "description": "Kod imzalama. Yalnız o platformun bölümü, o platformda derlerken okunur; boşsa imzalama atlanır (hata vermez). Linux'ta işletim sistemi düzeyinde ikili imzalama kavramı yoktur — gerekiyorsa (ör. GPG) `after_build(ctx)` kancasından yapın.",
+          "properties": {
+            "windows": {
+              "type": "object",
+              "description": "signtool.exe (Windows SDK) ile imzalar; bulunamazsa uyarıyla atlanır.",
+              "properties": {
+                "pfx": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "`.pfx`/`.p12` sertifika dosyasının yolu (proje köküne göre).",
+                  "default": null
+                },
+                "pfx_password_env": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Sertifika parolasının okunacağı ORTAM DEĞİŞKENİ adı (parola config'e asla yazılmaz).",
+                  "default": null
+                },
+                "timestamp_url": {
+                  "type": "string",
+                  "description": "RFC 3161 zaman damgası sunucusu.",
+                  "default": "http://timestamp.digicert.com"
+                }
+              },
+              "additionalProperties": false
+            },
+            "macos": {
+              "type": "object",
+              "description": "codesign ile imzalar; identity boşsa atlanır.",
+              "properties": {
+                "identity": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Anahtarlıktaki imzalama kimliği (ör. 'Developer ID Application: Ad (TAKIMID)').",
+                  "default": null
+                },
+                "entitlements": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "`.entitlements` dosyasının yolu (proje köküne göre); boşsa verilmez.",
+                  "default": null
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "packages": {
+      "type": "object",
+      "description": "Harici (derlenmeyen, güncellenebilir) Python paketleri.",
+      "properties": {
+        "external": {
+          "type": "array",
+          "description": "Derlemeye KATILMAYAN, yanda zip olarak taşınan saf-Python paketler (ör. yt-dlp). Çalışma anında sys.path'e eklenir ve `app.packages.update()` ile yeniden derlemeden güncellenir.",
+          "default": [],
+          "items": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "object",
+                "description": "Harici (derlenmeyen) Python paketi.",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "PyPI adı (ör. 'yt-dlp').",
+                    "default": null
+                  },
+                  "spec": {
+                    "type": "string",
+                    "description": "pip belirteci (ör. 'yt-dlp>=2025.1'). Boşsa name.",
+                    "default": null
+                  },
+                  "module": {
+                    "type": "string",
+                    "description": "Import adı (ör. 'yt_dlp'). Boşsa name'den türetilir (- → _).",
+                    "default": null
+                  }
+                },
+                "additionalProperties": false
+              }
+            ]
+          }
+        },
+        "user_dir": {
+          "type": "boolean",
+          "description": "Kullanıcı veri dizinindeki `pylibs/` (güncellemelerin indiği yer) öncelikli aranır.",
+          "default": true
+        }
+      },
+      "additionalProperties": false
+    },
+    "modules": {
+      "type": "object",
+      "description": "Sistem modülleri (derleyiciden bağımsız, güncellenebilir).",
+      "properties": {
+        "allow_external": {
+          "type": "boolean",
+          "description": "Veri dizini / uygulama yanındaki `modules/<id>/` dizinlerinden daha yeni sürümleri yükle. Kapalıysa yalnız ikilideki yerleşik sürümler çalışır.",
+          "default": true
+        },
+        "external_dirs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Ek modül arama dizinleri.",
+          "default": []
+        },
+        "disabled": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Yüklenmeyecek modül kimlikleri (ör. ['system']).",
+          "default": []
+        },
+        "verify": {
+          "type": "string",
+          "description": "Uygulama yanındaki (app) modüllerin bütünlük doğrulaması: lock-only (varsayılan), strict (kilit yoksa reddet), off (kapalı).",
+          "default": "lock-only",
+          "enum": [
+            "lock-only",
+            "strict",
+            "off"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "system": {
+      "type": "object",
+      "description": "Sistem etkileşimi güvenlik ayarları.",
+      "properties": {
+        "allow_open_executables": {
+          "type": "boolean",
+          "description": "`system.open_path` çalıştırılabilir/betik dosyalarını (exe, bat, sh, desktop…) açabilsin.",
+          "default": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "tray": {
+      "type": "object",
+      "description": "Sistem tepsisi ve arka plana alma.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Tepsi simgesi göster.",
+          "default": false
+        },
+        "close_to_tray": {
+          "type": "boolean",
+          "description": "Pencereyi kapatmak uygulamayı kapatmaz, tepsiye gizler (tepsi kullanılabilirse).",
+          "default": false
+        },
+        "tooltip": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Simge ipucu (boşsa app.name).",
+          "default": null
+        },
+        "icon": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "`res://…` simge yolu (boşsa resources içinde icon/logo/tray.png).",
+          "default": null
+        },
+        "menu": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "description": "Menü öğeleri (boşsa Show/Quit).",
+          "default": null,
+          "items": {
+            "type": "object",
+            "description": "Tepsi menü öğesi.",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Olayda dönen kimlik. Yerleşik: 'show' (pencereyi göster), 'quit' (çık).",
+                "default": null
+              },
+              "label": {
+                "type": "string",
+                "description": "Görünen metin.",
+                "default": null
+              },
+              "enabled": {
+                "type": "boolean",
+                "description": "false: soluk, tıklanamaz.",
+                "default": true
+              },
+              "separator": {
+                "type": "boolean",
+                "description": "true: ayırıcı çizgi (id/label gerekmez).",
+                "default": false
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "notifications": {
+      "type": "object",
+      "description": "Yerel bildirimler.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "app.notify() ve Web Notification çalışsın.",
+          "default": true
+        },
+        "polyfill": {
+          "type": "boolean",
+          "description": "Standart `new Notification()` yerel bildirime yönlendirilsin.",
+          "default": true
+        },
+        "focus_on_click": {
+          "type": "boolean",
+          "description": "Bildirime tıklanınca pencere öne gelsin.",
+          "default": true
+        }
+      },
+      "additionalProperties": false
+    },
+    "security": {
+      "type": "object",
+      "description": "Güvenlik.",
+      "properties": {
+        "csp": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Üretim sayfaları için Content-Security-Policy (boşsa yerleşik katı varsayılan).",
+          "default": null
+        },
+        "external_links": {
+          "type": "string",
+          "description": "Harici bağlantılar sistem tarayıcısında açılır (şu an tek seçenek).",
+          "default": "system_browser",
+          "enum": [
+            "system_browser"
+          ]
+        },
+        "allow_origins": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Ana çerçevede gezinmeye izin verilen ek origin'ler.",
+          "default": []
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

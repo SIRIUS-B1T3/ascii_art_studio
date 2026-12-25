@@ -1,9 +1,9 @@
 """ASCII Studio — motor (engine) köprüsü.
 
-* SCHEMA      : motorun komut/parametreleri (main.py argparse'ının birebir karşılığı). UI bu şemadan çizilir.
-* validate    : motorun kendi ayrıştırıcılarıyla (çözünürlük, renk) + aralık kontrolleri.
-* build_argv  : form değerlerinden motor argv'si (yalnızca varsayılandan farklı olanlar).
-* JobRunner   : motoru alt süreç olarak çalıştırır; çıktıyı ayrıştırıp ilerleme/log olayları üretir.
+- SCHEMA      : motorun komut/parametreleri (main.py argparse'ının birebir karşılığı). UI bu şemadan çizilir.
+- validate    : motorun kendi ayrıştırıcılarıyla (çözünürlük, renk) + aralık kontrolleri.
+- build_argv  : form değerlerinden motor argv'si (yalnızca varsayılandan farklı olanlar).
+- JobRunner   : motoru alt süreç olarak çalıştırır; çıktıyı ayrıştırıp ilerleme/log olayları üretir.
 """
 from __future__ import annotations
 
@@ -22,14 +22,34 @@ from typing import Any, Callable
 
 HERE = Path(__file__).resolve().parent
 ENGINE_DIR = HERE / "engine"
-if str(ENGINE_DIR) not in sys.path:
-    sys.path.insert(0, str(ENGINE_DIR))
+for _p in [str(HERE), str(ENGINE_DIR), str(ENGINE_DIR / "core")]:
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
-import engine_cli as eng  # noqa: E402  (motorun bootstrapper'sız türevi)
-from core.constants import (  # noqa: E402
-    CHAR_PRESET_STRINGS, COLOR_BOOST_DEFAULT, DEFAULT_GIF_RES, DEFAULT_VIDEO_RES,
-    RESOLUTION_PRESETS, get_available_modes,
-)
+try:
+    from backend.engine import engine_cli as eng
+except ImportError:
+    try:
+        from .engine import engine_cli as eng
+    except ImportError:
+        import engine_cli as eng
+
+try:
+    from backend.engine.core.constants import (
+        CHAR_PRESET_STRINGS, COLOR_BOOST_DEFAULT, DEFAULT_GIF_RES, DEFAULT_VIDEO_RES,
+        RESOLUTION_PRESETS, get_available_modes,
+    )
+except ImportError:
+    try:
+        from .engine.core.constants import (
+            CHAR_PRESET_STRINGS, COLOR_BOOST_DEFAULT, DEFAULT_GIF_RES, DEFAULT_VIDEO_RES,
+            RESOLUTION_PRESETS, get_available_modes,
+        )
+    except ImportError:
+        from core.constants import (
+            CHAR_PRESET_STRINGS, COLOR_BOOST_DEFAULT, DEFAULT_GIF_RES, DEFAULT_VIDEO_RES,
+            RESOLUTION_PRESETS, get_available_modes,
+        )
 
 IS_WIN = platform.system() == "Windows"
 IS_MAC = platform.system() == "Darwin"
@@ -42,21 +62,46 @@ def default_dir() -> Path:
 
 
 def is_frozen() -> bool:
-    return bool(getattr(sys, "frozen", False)) or "__compiled__" in globals()
+    """Nuitka/PyInstaller paketli ikili ortamını doğrular."""
+    if bool(getattr(sys, "frozen", False)):
+        return True
+    if "__compiled__" in globals():
+        return True
+    if hasattr(sys, "__nuitka_version__"):
+        return True
+    # Standalone binary çalışırken sys.executable adı 'python' veya 'python3' değildir
+    exe_name = Path(sys.executable).name.lower()
+    return not exe_name.startswith("python")
 
 
 def engine_cmd(args: list[str]) -> list[str]:
     """Motoru çalıştıran komut. Paketli sürümde uygulamanın kendisi `--fw-engine` ile motor olur."""
     if is_frozen():
-        return [sys.executable, "--fw-engine", *args]
+        exe = os.environ.get("FW_EXE_PATH") or sys.executable
+        return [exe, "--fw-engine", *args]
     return [sys.executable, str(ENGINE_DIR / "engine_cli.py"), *args]
 
+# ─────────────────────────────────────────────────────────────────────────────
+# GENEL AYARLAR + ŞEMA
+# ─────────────────────────────────────────────────────────────────────────────
+DEFAULT_SETTINGS = {
+    "out_dir": str(default_dir()),   # kayıt klasörü
+    "encoder": "auto",               # video kodlayıcı
+    "quality": 1080,                 # YouTube giriş akışı tavanı
+    "font": "",                      # özel font (boş = sistem monospace)
+    "cookies": "",                   # tarayıcı çerezleri (boş = yok)
+    "preview_sec": 5,                # klip önizleme süresi
+    "preview_auto": True,            # ayar değişince kare önizlemeyi otomatik yenile
+}
+ENCODER_OPTS = [("auto", "Otomatik"), ("nvenc", "NVIDIA NVENC"), ("qsv", "Intel QSV"), ("amf", "AMD AMF"),
+                ("vaapi", "VAAPI"), ("videotoolbox", "VideoToolbox"), ("cpu", "CPU (libx264)")]
+BROWSERS = ("firefox", "chrome", "chromium", "brave", "edge", "opera", "vivaldi", "safari")
+IMG_FORMATS = [("png", "PNG"), ("jpg", "JPG"), ("webp", "WEBP"), ("bmp", "BMP"), ("txt", "TXT (metin)"), ("ansi", "ANSI (renkli metin)"), ("html", "HTML")]
 
-# ─────────────────────────────────────────────────────────────────────────────
-# ŞEMA
-# ─────────────────────────────────────────────────────────────────────────────
+
 def F(key, flag, kind, label, default=None, **kw):
-    """Alan tanımı. default = CLI varsayılanı (argv'den çıkarılır), initial = UI başlangıç değeri."""
+    """Alan tanımı. default = CLI varsayılanı (argv'den çıkarılır), initial = UI başlangıç değeri.
+    inherit = boşsa genel ayardaki (Ayarlar sayfası) bu anahtarın değeri kullanılır."""
     d = {"key": key, "flag": flag, "kind": kind, "label": label, "default": default}
     d["initial"] = kw.pop("initial", default)
     d.update(kw)
@@ -88,119 +133,114 @@ def _tone_section():
     ]}
 
 
-def _account_section():
-    opts = [{"value": "", "label": "Kullanma"}] + [{"value": b, "label": b.capitalize()} for b in
-            ("firefox", "chrome", "chromium", "brave", "edge", "opera", "vivaldi", "safari")]
-    return {"id": "account", "title": "Hesap (YouTube)", "icon": "person", "collapsed": True, "fields": [
-        F("cookies_from_browser", "--cookies-from-browser", "choice", "Tarayıcı çerezleri", default="", options=opts,
-          help="Giriş veya yaş kısıtlı videolar için çerezleri bu tarayıcıdan alır.", span=2)]}
-
-
 def _source_section(help_text):
     return {"id": "source", "title": "Kaynak", "icon": "folder", "fields": [
         F("source", None, "path_in", "Dosya, klasör, glob, .txt liste veya URL", default="", required=True,
           positional=True, help=help_text, span=2)]}
 
 
-def _quality_opts(vals):
-    return [{"value": v, "label": f"{v}p"} for v in vals]
+def _quality_opts(vals, inherit=True):
+    o = [{"value": v, "label": f"{v}p"} for v in vals]
+    return ([{"value": "", "label": "Genel ayar"}] if inherit else []) + o
+
+
+def _override_section(*names, quality_default=1080):
+    """Genel ayarı yalnızca bu iş için ezen alanlar. Boş bırakılırsa Ayarlar sayfasındaki değer geçerlidir."""
+    pool = {
+        "out_dir": F("out_dir", None, "path_dir", "Kayıt klasörü", default="", inherit="out_dir", span=2),
+        "encoder": F("encoder", "--encoder", "choice", "Kodlayıcı", default="auto", inherit="encoder",
+                     options=[{"value": "", "label": "Genel ayar"}] + [{"value": v, "label": l} for v, l in ENCODER_OPTS]),
+        "quality": F("quality", "--quality", "choice", "Giriş akışı", default=quality_default, cast="int", inherit="quality",
+                     options=_quality_opts([360, 480, 720, 1080, 1440, 2160])),
+        "render_quality": F("render_quality", "--render-quality", "int", "Sıkıştırma (CQ/CRF)", default=None, min=0, max=100, step=1,
+                            help="Boş = kodlayıcıya uygun varsayılan. Düşük = daha iyi kalite."),
+        "font": F("font", "--font", "path_font", "Özel font (TTF/OTF)", default="", inherit="font", span=2),
+        "cookies": F("cookies_from_browser", "--cookies-from-browser", "choice", "Tarayıcı çerezleri", default="", inherit="cookies",
+                     options=[{"value": "", "label": "Genel ayar"}] + [{"value": b, "label": b.capitalize()} for b in BROWSERS]),
+    }
+    for f in pool.values():
+        if f.get("inherit"):
+            f["initial"] = ""            # boş = genel ayarı kullan
+    return {"id": "override", "title": "Bu işe özel", "icon": "tune", "collapsed": True,
+            "desc": "Boş bıraktığın alanlar Ayarlar'daki genel değeri kullanır; doldurursan yalnızca bu işte onu ezer.",
+            "fields": [pool[n] for n in names]}
+
+
+def _style_fields(default_mode, profile=True):
+    f = [F("mode", "--mode", "chips", "Görsel stil", default=default_mode, span=2)]
+    if profile:
+        f.append(F("profile", "--profile", "segmented", "Netlik profili", default="crisp",
+                   options=[{"value": "crisp", "label": "Crisp"}, {"value": "compact", "label": "Compact"}], span=2))
+    f.append(F("bg", "--bg", "color", "Arka plan rengi", default="", help="Boş = motor varsayılanı (#RRGGBB)."))
+    return f
 
 
 def build_schema() -> dict:
-    out_dir = default_dir()
     snap = {
-        "title": "Görüntü yakala", "icon": "image", "run_label": "Yakala", "engine": "snapshot",
+        "title": "Görüntü yakala", "icon": "image", "run_label": "Yakala", "engine": "snapshot", "preview": True,
         "subtitle": "Videodan veya akıştan yüksek çözünürlüklü ASCII görüntü ya da duvar kağıdı üretir.",
         "sections": [
-            _source_section("Birden fazla dosya (klasör, glob, liste) verirsen çıktı için klasör seç."),
-            {"id": "style", "title": "Görünüm", "icon": "palette", "fields": [
-                F("mode", "--mode", "chips", "Görsel stil", default="block", span=2),
-                F("bg", "--bg", "color", "Arka plan rengi", default="", help="Boş = motor varsayılanı (#RRGGBB)."),
+            _source_section("Birden fazla dosya (klasör, glob, liste) verirsen hepsi sırayla işlenir."),
+            {"id": "style", "title": "Görünüm", "icon": "palette", "fields": _style_fields("block", profile=False) + [
                 F("transparent", "--transparent", "switch", "Şeffaf arka plan", default=False,
-                  help="Yalnızca .png ve .webp.", show_if={"key": "output", "endswith": [".png", ".webp"]}),
-            ]},
+                  help="Yalnızca PNG ve WEBP.", show_if={"key": "format", "in": ["png", "webp"]})]},
             {"id": "output", "title": "Çıktı", "icon": "image", "fields": [
-                F("output", "--output", "path_out", "Çıktı dosyası veya klasör", default="renders/snapshot.png",
-                  initial=str(out_dir / "snapshot.png"), span=2, required=True,
-                  help=".png .jpg .webp .bmp (resim) · .txt .ansi .html (metin)"),
-                F("cols", "--cols", "int", "Izgara (sütun)", default=None, initial=160, min=10, max=2000, step=1,
-                  help="Yatay hücre sayısı."),
+                F("format", None, "choice", "Biçim", default="png", options=[{"value": v, "label": l} for v, l in IMG_FORMATS]),
+                F("name", None, "text", "Dosya adı", default="", help="Boş = kaynak adı + _ascii"),
+                F("cols", "--cols", "int", "Izgara (sütun)", default=None, initial=160, min=10, max=2000, step=1, help="Yatay hücre sayısı."),
                 F("res", "--res", "res", "Hedef çözünürlük", default="", span=2, help="Listeden seç veya 3840x2160 gibi yaz. Boş = kaynak boyutuna göre."),
-                F("font", "--font", "path_font", "Özel font (TTF/OTF)", default=""),
             ]},
             {"id": "capture", "title": "Yakalama", "icon": "schedule", "fields": [
                 F("start", "--start", "float", "Başlangıç (sn)", default=0.0, min=0, step=0.5),
-                F("quality", "--quality", "choice", "Giriş akışı", default=1080, cast="int", options=_quality_opts([720, 1080, 1440, 2160]),
-                  help="YouTube akış çözünürlüğü."),
-                F("every", "--every", "float", "Her N saniyede bir kare", default=None, min=0.1, step=0.5,
-                  help="Boş = tek kare. Dolu = çoklu çıktı.", span=2),
+                F("every", "--every", "float", "Her N saniyede bir kare", default=None, min=0.1, step=0.5, help="Boş = tek kare."),
                 F("count", "--count", "int", "Kare sayısı", default=6, min=1, max=500, show_if={"key": "every", "truthy": True}),
                 F("sheet", "--sheet", "int", "Kontak sayfası sütunu", default=0, min=0, max=50,
                   show_if={"key": "every", "truthy": True}, help="0 = birleştirme yok."),
             ]},
-            _tone_section(), _account_section(),
+            _tone_section(), _override_section("out_dir", "quality", "font", "cookies"),
         ],
     }
     render = {
-        "title": "Video oluştur", "icon": "movie", "run_label": "Render başlat", "engine": "render",
+        "title": "Video oluştur", "icon": "movie", "run_label": "Render başlat", "engine": "render", "preview": True,
         "subtitle": "Donanım hızlandırmalı ASCII video (MP4) veya animasyonlu GIF üretir.",
         "sections": [
             _source_section("Klasör, glob veya liste verirsen her dosya sırayla işlenir."),
-            {"id": "style", "title": "Görünüm", "icon": "palette", "fields": [
-                F("mode", "--mode", "chips", "Görsel stil", default="ascii", span=2),
-                F("profile", "--profile", "segmented", "Netlik profili", default="crisp",
-                  options=[{"value": "crisp", "label": "Crisp"}, {"value": "compact", "label": "Compact"}], span=2),
-                F("bg", "--bg", "color", "Arka plan rengi", default="", help="Boş = motor varsayılanı (#RRGGBB)."),
-                F("font", "--font", "path_font", "Özel font (TTF/OTF)", default=""),
-            ]},
+            {"id": "style", "title": "Görünüm", "icon": "palette", "fields": _style_fields("ascii")},
             {"id": "output", "title": "Çıktı", "icon": "movie", "fields": [
-                F("output", "--output", "path_out", "Çıktı dosyası veya klasör", default="renders/video.mp4",
-                  initial=str(out_dir / "video.mp4"), span=2, required=True, help=".mp4 veya .gif"),
+                F("format", None, "segmented", "Biçim", default="mp4", options=[{"value": "mp4", "label": "MP4 video"}, {"value": "gif", "label": "GIF animasyon"}], span=2),
+                F("name", None, "text", "Dosya adı", default="", span=2, help="Boş = kaynak adı + _ascii"),
                 F("res", "--res", "res", "Çıkış çözünürlüğü", default="", span=2,
                   help=f"Boş = {DEFAULT_VIDEO_RES} (GIF için {DEFAULT_GIF_RES}). 'native' = kaynak boyutu."),
                 F("cols", "--cols", "int", "Karakter sütunu", default=None, initial=120, min=10, max=2000, step=1),
                 F("fps", "--fps", "int", "FPS", default=30, min=1, max=120, step=1),
                 F("gif_palette", "--gif-palette", "segmented", "GIF paleti", default="frame",
                   options=[{"value": "frame", "label": "Kare başına"}, {"value": "global", "label": "Tek palet"}],
-                  show_if={"key": "output", "endswith": [".gif"]}, help="Kare başına: doğru renk · Tek palet: küçük dosya."),
+                  show_if={"key": "format", "in": ["gif"]}, help="Kare başına: doğru renk · Tek palet: küçük dosya.", span=2),
             ]},
             {"id": "time", "title": "Zaman aralığı", "icon": "schedule", "fields": [
                 F("start", "--start", "float", "Başlangıç (sn)", default=0.0, min=0, step=0.5),
                 F("end", "--end", "float", "Bitiş (sn)", default=None, min=0, step=0.5, help="Boş = sonuna kadar."),
-                F("duration", "--duration", "float", "Süre (sn)", default=None, min=0.1, step=0.5,
-                  help="Bitiş doluysa yok sayılır.", span=2),
+                F("duration", "--duration", "float", "Süre (sn)", default=None, min=0.1, step=0.5, help="Bitiş doluysa yok sayılır.", span=2),
             ]},
-            {"id": "encode", "title": "Kodlama", "icon": "memory", "fields": [
-                F("encoder", "--encoder", "choice", "Kodlayıcı", default="auto",
-                  options=[{"value": v, "label": l} for v, l in (("auto", "Otomatik"), ("nvenc", "NVIDIA NVENC"), ("qsv", "Intel QSV"),
-                           ("amf", "AMD AMF"), ("vaapi", "VAAPI"), ("videotoolbox", "VideoToolbox"), ("cpu", "CPU (libx264)"))]),
-                F("quality", "--quality", "choice", "Giriş akışı", default=1080, cast="int", options=_quality_opts([720, 1080, 1440, 2160])),
-                F("render_quality", "--render-quality", "int", "Sıkıştırma (CQ/CRF)", default=None, min=0, max=100, step=1,
-                  help="Boş = kodlayıcıya uygun varsayılan. Düşük = daha iyi kalite.", span=2),
-            ]},
-            _tone_section(), _account_section(),
+            _tone_section(), _override_section("out_dir", "encoder", "render_quality", "quality", "font", "cookies"),
         ],
     }
     play = {
-        "title": "Canlı oynat", "icon": "play", "run_label": "Terminalde oynat", "engine": "play",
-        "subtitle": "Kaynağı gerçek terminalde canlı ASCII olarak oynatır. Oynatıcı ayrı bir terminal penceresinde açılır.",
+        "title": "Terminalde oynat", "icon": "play", "run_label": "Terminalde oynat", "engine": "play", "preview": True,
+        "subtitle": "Kaynağı ayrı bir terminal penceresinde ses ve klavye kontrolüyle canlı ASCII olarak oynatır. Sağdaki önizleme görünümü denemek içindir.",
         "sections": [
             _source_section("Klasör, glob veya .txt listesi verirsen n / p ile içinde gezebilirsin."),
-            {"id": "style", "title": "Görünüm", "icon": "palette", "fields": [
-                F("mode", "--mode", "chips", "Görsel stil", default="ascii", span=2),
+            {"id": "style", "title": "Görünüm", "icon": "palette", "fields": [F("mode", "--mode", "chips", "Görsel stil", default="ascii", span=2)]},
+            {"id": "terminal", "title": "Oynatıcı", "icon": "terminal", "fields": [
                 F("color", "--color", "segmented", "Renk derinliği", default="auto",
                   options=[{"value": "auto", "label": "Otomatik"}, {"value": "truecolor", "label": "Truecolor"}, {"value": "256", "label": "256 renk"}], span=2),
                 F("no_enhance", "--no-enhance", "switch", "Görüntü iyileştirme", default=False, initial=True, negate=True,
                   help="Kontrast, doygunluk ve keskinleştirme filtresi.", span=2),
-            ]},
-            {"id": "playback", "title": "Oynatma", "icon": "play", "fields": [
-                F("quality", "--quality", "choice", "YouTube giriş tavanı", default=720, cast="int", options=_quality_opts([360, 480, 720, 1080]),
-                  help="Terminal için 720 yeterli; düşük = daha az decode yükü."),
                 F("av_offset", "--av-offset", "slider", "Görüntü gecikmesi (ms)", default=0, min=-500, max=500, step=10, unit="ms", digits=0,
                   help="+ görüntüyü geciktirir. Oynatırken [ ve ] ile de ayarlanır."),
-                F("loop", "--loop", "switch", "Döngü", default=False, help="Liste bitince baştan başla.", span=2),
+                F("loop", "--loop", "switch", "Döngü", default=False, help="Liste bitince baştan başla."),
             ]},
-            _tone_section(), _account_section(),
+            _tone_section(), _override_section("quality", "cookies", quality_default=720),
         ],
     }
     keys = [{"k": "Space", "d": "Duraklat / devam"}, {"k": "← →", "d": "±5 sn atla"}, {"k": "n  p", "d": "Sonraki / önceki"},
@@ -210,8 +250,10 @@ def build_schema() -> dict:
         "order": ["play", "snapshot", "render"],
         "modes": _modes_meta(),
         "resolutions": [r for r in ("480p", "720p", "1080p", "2k", "4k", "8k") if r in RESOLUTION_PRESETS] + ["native"],
+        "encoders": [{"value": v, "label": l} for v, l in ENCODER_OPTS],
+        "browsers": list(BROWSERS),
         "player_keys": keys,
-        "default_dir": str(out_dir),
+        "defaults": DEFAULT_SETTINGS,
     }
 
 
@@ -225,7 +267,7 @@ def _fields(command):
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# DEĞER NORMALİZASYONU / DOĞRULAMA / ARGV
+# DEĞER ÇÖZÜMLEME / DOĞRULAMA / ARGV / ÇIKTI YOLU
 # ─────────────────────────────────────────────────────────────────────────────
 def _blank(v):
     return v is None or (isinstance(v, str) and not v.strip())
@@ -234,7 +276,7 @@ def _blank(v):
 def _coerce(f, v):
     """JSON'dan gelen değeri alan tipine çevirir. Geçersizse ValueError."""
     k = f["kind"]
-    if k in ("switch",):
+    if k == "switch":
         return bool(v)
     if _blank(v):
         return None
@@ -257,14 +299,55 @@ def _num_fmt(v):
     return str(int(v)) if float(v).is_integer() else f"{v:g}"
 
 
-def validate(command: str, params: dict) -> dict:
+def _eff(command, f, params, settings):
+    """Alanın etkin değeri: form değeri → boşsa genel ayar (inherit)."""
+    v = _coerce(f, params.get(f["key"], f["initial"]))
+    inh = f.get("inherit")
+    if v is None and inh:
+        sv = (settings or {}).get(inh, DEFAULT_SETTINGS.get(inh))
+        if not _blank(sv):
+            v = _coerce(f, sv)
+            if command == "play" and f["key"] == "quality" and v:
+                v = min(v, 720)           # terminal/canlı oynatma için 720 yeter
+    return v
+
+
+def effective(command: str, params: dict, settings: dict | None = None) -> dict:
+    """Tüm alanların etkin değerleri (anahtar → değer). Hatalı sayılar None olur."""
+    out = {}
+    for f in _fields(command):
+        try:
+            out[f["key"]] = _eff(command, f, params, settings)
+        except (TypeError, ValueError):
+            out[f["key"]] = None
+    return out
+
+
+def is_multi(src: str) -> bool:
+    return bool(src) and not URL_RE.match(src) and (bool(GLOB_CHARS & set(src)) or os.path.isdir(src) or src.lower().endswith(".txt"))
+
+
+def compose_output(command: str, params: dict, settings: dict | None = None) -> str:
+    """Genel klasör + biçim + ad → motorun --output değeri."""
+    settings = {**DEFAULT_SETTINGS, **(settings or {})}
+    d = Path(os.path.expanduser((params.get("out_dir") or "").strip() or settings["out_dir"] or DEFAULT_SETTINGS["out_dir"]))
+    fmt = (params.get("format") or ("mp4" if command == "render" else "png")).lower().lstrip(".")
+    src = (params.get("source") or "").strip()
+    name = (params.get("name") or "").strip()
+    if is_multi(src):
+        return str(d) + os.sep if command == "render" else str(d / f"batch.{fmt}")
+    base = "youtube" if URL_RE.match(src) else (Path(src).stem or "ascii")
+    return str(d / f"{name or base + '_ascii'}.{fmt}")
+
+
+def validate(command: str, params: dict, settings: dict | None = None) -> dict:
     errors, warnings = {}, {}
     if command not in SCHEMA["commands"]:
         return {"errors": {"_": f"Bilinmeyen komut: {command}"}, "warnings": {}}
     vals = {}
     for f in _fields(command):
         try:
-            vals[f["key"]] = _coerce(f, params.get(f["key"], f["initial"]))
+            vals[f["key"]] = _eff(command, f, params, settings)
         except (TypeError, ValueError):
             errors[f["key"]] = "Geçerli bir sayı girin"
     g = vals.get
@@ -274,13 +357,11 @@ def validate(command: str, params: dict) -> dict:
         errors["source"] = "Kaynak gerekli"
     elif not URL_RE.match(src) and not (GLOB_CHARS & set(src)) and not os.path.exists(src):
         errors["source"] = "Dosya veya klasör bulunamadı"
-
-    for key in ("res",):
-        if g(key):
-            try:
-                eng.parse_target_resolution(g(key))
-            except ValueError:
-                errors[key] = "720p, 1080p, 4k, 3840x2160 veya native"
+    if g("res"):
+        try:
+            eng.parse_target_resolution(g("res"))
+        except ValueError:
+            errors["res"] = "720p, 1080p, 4k, 3840x2160 veya native"
     if g("bg"):
         try:
             eng.parse_color(g("bg"))
@@ -288,6 +369,8 @@ def validate(command: str, params: dict) -> dict:
             errors["bg"] = "#RRGGBB veya 3 haneli hex (örn. #101010)"
     if g("font") and not os.path.isfile(g("font")):
         errors["font"] = "Font dosyası bulunamadı"
+    if g("name") and re.search(r'[\\/:*?"<>|]', g("name")):
+        errors["name"] = 'Dosya adında \\ / : * ? " < > | olamaz'
 
     for f in _fields(command):
         k, v = f["key"], g(f["key"])
@@ -297,24 +380,17 @@ def validate(command: str, params: dict) -> dict:
             errors[k] = f"En az {_num_fmt(f['min'])}"
         elif "max" in f and v > f["max"]:
             errors[k] = f"En fazla {_num_fmt(f['max'])}"
-    if "gamma" in vals and vals["gamma"] is not None and vals["gamma"] <= 0:
-        errors["gamma"] = "0'dan büyük olmalı"
 
-    out = g("output")
-    if command in ("snapshot", "render"):
-        if not out:
-            errors["output"] = "Çıktı yolu gerekli"
-        else:
-            ext = Path(out).suffix.lower()
-            if command == "snapshot" and ext and ext not in eng.IMAGE_OUT_EXTS + eng.TEXT_OUT_EXTS and not eng.is_dir_like(out):
-                warnings["output"] = "Bilinmeyen uzantı; PNG olarak işlenir"
-            if command == "render" and ext not in (".mp4", ".gif") and not eng.is_dir_like(out):
-                warnings["output"] = "Uzantı .mp4 veya .gif olmalı"
-    if command == "snapshot" and out and Path(out).suffix.lower() == ".txt" and (g("mode") or "block") == "block":
-        errors["mode"] = "block modu .txt'ye yazılamaz (renk bilgisidir). Karakter modu seçin veya .ansi / .html kullanın"
-    if command == "snapshot" and g("transparent") and out and Path(out).suffix.lower() not in (".png", ".webp"):
-        warnings["transparent"] = "Şeffaflık yalnızca .png / .webp için geçerli"
+    fmt = (g("format") or "").lower()
+    multi = is_multi(src or "")
+    if command == "snapshot":
+        if fmt == "txt" and (g("mode") or "block") == "block":
+            errors["mode"] = "block modu .txt'ye yazılamaz (renk bilgisidir). Karakter modu seçin veya ANSI / HTML kullanın"
+        if g("transparent") and fmt not in ("png", "webp"):
+            warnings["transparent"] = "Şeffaflık yalnızca PNG / WEBP için geçerli"
     if command == "render":
+        if multi and fmt == "gif":
+            errors["format"] = "Toplu işlemde GIF desteklenmez; tek dosya verin veya MP4 seçin"
         if g("end") is not None and g("end") <= (g("start") or 0):
             errors["end"] = "Başlangıçtan büyük olmalı"
         if g("end") is not None and g("duration") is not None:
@@ -322,17 +398,20 @@ def validate(command: str, params: dict) -> dict:
     return {"errors": errors, "warnings": warnings}
 
 
-def build_argv(command: str, params: dict) -> list[str]:
+def build_argv(command: str, params: dict, settings: dict | None = None) -> list[str]:
+    """Etkin değerlerden (form + genel ayar) motor argv'si: yalnızca varsayılandan farklı olanlar."""
     argv = [command]
     for f in _fields(command):
         k = f["key"]
         try:
-            v = _coerce(f, params.get(k, f["initial"]))
+            v = _eff(command, f, params, settings)
         except (TypeError, ValueError):
-            continue                    # yazım sırasındaki geçersiz değer: önizlemeden çıkar (validate hatayı bildirir)
+            continue                    # yazım sırasındaki geçersiz değer: önizlemeden çıkar (validate bildirir)
         if f.get("positional"):
             if v:
                 argv.append(v)
+            continue
+        if not f.get("flag"):
             continue
         if f["kind"] == "switch":
             if (v is False) if f.get("negate") else (v is True):
@@ -341,6 +420,35 @@ def build_argv(command: str, params: dict) -> list[str]:
         if v is None or _same(v, f["default"]):
             continue
         argv += [f["flag"], _num_fmt(v) if isinstance(v, (int, float)) else str(v)]
+    if command in ("snapshot", "render"):
+        argv += ["--output", compose_output(command, params, settings)]
+    return argv
+
+
+_PREVIEW_SKIP = {"source", "name", "format", "out_dir", "res", "fps", "start", "end", "duration", "gif_palette", "render_quality",
+                 "every", "count", "sheet", "transparent"}
+
+
+def preview_argv(command: str, params: dict, settings: dict | None, out: str, start: float, duration: float,
+                 res: str = "960x540", fps: int = 24) -> list[str]:
+    """Aktif sekmenin ayarlarından KÜÇÜK bir `render` argv'si (klip / canlı önizleme). Gerçek render hattını kullanır."""
+    p = dict(params)
+    if command == "play":                      # play'de olmayan alan adları render'daki karşılıklarıyla eşlenir
+        p.setdefault("cols", 110)
+    argv = ["render", (params.get("source") or "").strip()]
+    for f in _fields("render"):
+        if f["key"] in _PREVIEW_SKIP or not f.get("flag") or f.get("positional"):
+            continue
+        try:
+            v = _eff("render", f, p, settings)
+        except (TypeError, ValueError):
+            continue
+        if f["kind"] == "switch":
+            if (v is False) if f.get("negate") else (v is True):
+                argv.append(f["flag"])
+        elif v is not None and not _same(v, f["default"]):
+            argv += [f["flag"], _num_fmt(v) if isinstance(v, (int, float)) else str(v)]
+    argv += ["--output", out, "--start", _num_fmt(round(start, 2)), "--duration", _num_fmt(duration), "--res", res, "--fps", str(fps)]
     return argv
 
 
@@ -374,8 +482,9 @@ def _level(line: str) -> str:
 
 
 class JobRunner:
-    def __init__(self, emit: Callable[[str, Any], None]):
-        self.emit = emit
+    def __init__(self, emit: Callable[[str, Any], None], prefix: str = "job"):
+        self._emit, self.prefix = emit, prefix
+        self.emit = lambda name, payload: self._emit(name.replace("job:", prefix + ":", 1), payload)
         self.proc: subprocess.Popen | None = None
         self.job: dict | None = None
         self._lock = threading.Lock()
@@ -521,7 +630,7 @@ def _tool_version(name: str) -> dict:
 def system_info() -> dict:
     tools = [_tool_version(n) for n in ("ffmpeg", "ffprobe", "ffplay")]
     try:
-        import importlib; yv = importlib.import_module("yt_dlp.version")
+        import yt_dlp.version as yv
         yt = {"name": "yt-dlp", "ok": True, "version": yv.__version__, "path": ""}
     except Exception:
         yt = {"name": "yt-dlp", "ok": False, "version": "", "path": ""}
@@ -565,22 +674,41 @@ def launch_in_terminal(args: list[str], cwd: Path | None = None) -> str:
     cwd = cwd or default_dir()
     cwd.mkdir(parents=True, exist_ok=True)
     cmd = engine_cmd(args)
+
     if IS_WIN:
         subprocess.Popen(cmd, cwd=str(cwd), creationflags=subprocess.CREATE_NEW_CONSOLE)
         return "Konsol"
+
     inner = " ".join(_shq(c) for c in cmd)
     # 3 sn'den kısa sürede kapanırsa (hata) pencere Enter'a kadar açık kalsın
-    script = (f'cd {_shq(str(cwd))}; s=$(date +%s); {inner}; e=$(date +%s); '
-              f'[ $((e-s)) -lt 3 ] && {{ echo; read -r -p "Kapatmak için Enter..." _; }}; true')
+    script = (
+        f'cd {_shq(str(cwd))}; s=$(date +%s); {inner}; e=$(date +%s); '
+        f'[ $((e-s)) -lt 3 ] && {{ echo; read -r -p "Kapatmak için Enter..." _; }}; true'
+    )
+
     if IS_MAC:
         esc = script.replace("\\", "\\\\").replace('"', '\\"')
-        subprocess.Popen(["osascript", "-e", f'tell application "Terminal" to activate', "-e",
-                          f'tell application "Terminal" to do script "{esc}"'])
+        subprocess.Popen([
+            "osascript",
+            "-e", 'tell application "Terminal" to activate',
+            "-e", f'tell application "Terminal" to do script "{esc}"'
+        ])
         return "Terminal"
-    candidates = [("x-terminal-emulator", ["-e"]), ("gnome-terminal", ["--"]), ("konsole", ["-e"]), ("xfce4-terminal", ["-x"]),
-                  ("kitty", []), ("alacritty", ["-e"]), ("xterm", ["-e"])]
+
+    # Linux terminal emülatörleri
+    candidates = [
+        ("x-terminal-emulator", ["-e"]),
+        ("gnome-terminal", ["--"]),
+        ("konsole", ["-e"]),
+        ("xfce4-terminal", ["-x"]),
+        ("kitty", []),
+        ("alacritty", ["-e"]),
+        ("xterm", ["-e"]),
+    ]
+
     for name, pre in candidates:
         if shutil.which(name):
             subprocess.Popen([name, *pre, "sh", "-c", script])
             return name
+
     raise RuntimeError("Terminal uygulaması bulunamadı (x-terminal-emulator, gnome-terminal, konsole, xterm...)")

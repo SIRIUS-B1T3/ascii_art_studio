@@ -1,9 +1,9 @@
 import numpy as np
-from core.constants import (
+from backend.engine.core.constants import (
     CHAR_CODE_PRESETS, BRAILLE_MAP, BRAILLE_BASE, BRAILLE_THRESHOLD, BRAILLE_THRESHOLD_NORM,
     MATRIX_FG,
 )
-from core.tone import ToneMapper
+from backend.engine.core.tone import ToneMapper
 
 
 def rgb_to_xterm256(arr):

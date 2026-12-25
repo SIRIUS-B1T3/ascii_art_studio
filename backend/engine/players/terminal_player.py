@@ -18,8 +18,8 @@ try:
 except ImportError:          # Windows: tuş kontrolleri devre dışı, oynatma çalışır
     _HAS_TTY = False
 
-from core.converter import FrameConverter, rgb_to_xterm256
-from core.constants import (
+from backend.engine.core.converter import FrameConverter, rgb_to_xterm256
+from backend.engine.core.constants import (
     DEFAULT_FPS, TERMINAL_RESERVED_LINES, DEFAULT_CELL_ASPECT, MIN_TERMINAL_ROWS,
     SCALE_FLAGS, MATRIX_FG, DELTA_TOL_BLOCK, DELTA_TOL_CHAR, DELTA_FULL_REDRAW_RATIO,
     PLAYER_MAX_FPS, PLAYER_QUEUE_DEPTH, PLAYER_LATE_FRAMES, PLAYER_MAX_CONSECUTIVE_DROPS,

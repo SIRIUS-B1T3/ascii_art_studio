@@ -1,5 +1,5 @@
 import numpy as np
-from core.constants import (
+from backend.engine.core.constants import (
     TONE_LO_PCT, TONE_HI_PCT, TONE_SMOOTH, TONE_SCENE_CUT, TONE_MIN_RANGE,
     COLOR_BOOST_DEFAULT, BAYER_4,
 )

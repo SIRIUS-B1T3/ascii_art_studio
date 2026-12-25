@@ -10,7 +10,7 @@ import subprocess
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from core.constants import (
+from backend.engine.core.constants import (
     CHAR_PRESET_STRINGS, BRAILLE_MAP, BRAILLE_BASE, BG_COLOR, MATRIX_FG,
     DELTA_TOL_BLOCK, DELTA_TOL_CHAR, DELTA_FULL_REDRAW_RATIO, COMPOSE_CHUNK_CELLS,
     GIF_MAX_FPS, GIF_PALETTE_COLORS, SCALE_FLAGS, PIPE_QUEUE_DEPTH,
@@ -18,9 +18,9 @@ from core.constants import (
     GLYPH_FALLBACK_FONTS, get_geometry, is_valid_mode, get_available_modes,
     INVERT_BG_COLOR, MAX_H264_DIM, GIF_DEFAULT_PALETTE,
 )
-from core.converter import FrameConverter
-from core.hardware import HardwareAccelerator
-from renderers.text_exporter import export_text, is_text_output
+from backend.engine.core.converter import FrameConverter
+from backend.engine.core.hardware import HardwareAccelerator
+from backend.engine.renderers.text_exporter import export_text, is_text_output
 
 _MATRIX_FG = np.array(MATRIX_FG, dtype=np.uint8)
 

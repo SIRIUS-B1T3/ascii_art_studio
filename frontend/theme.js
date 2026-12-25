@@ -6,7 +6,7 @@ const Theme = (() => {
     { name: 'Yeşil', hue: 152 }, { name: 'Amber', hue: 75 }, { name: 'Gül', hue: 10 },
   ];
   const KEY = 'studio.prefs.v1';
-  let prefs = { mode: 'dark', hue: 292 };
+  let prefs = { mode: 'dark', hue: 292, reduce: true };   // varsayılan: geçiş efektleri kapalı (WebKitGTK'de titreme yapabiliyor)
   const mq = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : null;
 
   const toneL = (t) => (t > 8 ? (t + 16) / 116 : Math.cbrt(t / 903.3));
@@ -55,6 +55,9 @@ const Theme = (() => {
 
   function apply() {
     const dark = isDark(), root = document.documentElement, sc = scheme(prefs.hue, dark);
+    root.classList.add('theme-switching');                         // tüm renk geçişleri aynı anda oynamasın
+    root.classList.toggle('reduce-motion', !!prefs.reduce);
+    setTimeout(() => root.classList.remove('theme-switching'), 80);
     for (const [k, v] of Object.entries(sc)) root.style.setProperty('--md-' + k, v);
     root.dataset.theme = dark ? 'dark' : 'light';
     root.style.colorScheme = dark ? 'dark' : 'light';

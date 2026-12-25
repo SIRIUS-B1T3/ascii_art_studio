@@ -37,20 +37,24 @@ def _is_installed(name):
 
 ensure_environment()
 
+_REPO_ROOT = str(Path(__file__).resolve().parents[2])
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
+
 # ==========================================
 # 1. ANA UYGULAMA & MODÜLLER
 # ==========================================
 import glob
 import argparse
-from core.constants import (
+from backend.engine.core.constants import (
     get_available_modes, RESOLUTION_PRESETS, DEFAULT_VIDEO_RES, DEFAULT_GIF_RES,
     COLOR_BOOST_DEFAULT, SHEET_MARGIN,
 )
-from core.tone import ToneMapper
-from core.hardware import HardwareAccelerator
-from io_handlers.source_resolver import SourceResolver
-from players.terminal_player import TerminalPlayer
-from renderers.file_renderer import FileRenderer
+from backend.engine.core.tone import ToneMapper
+from backend.engine.core.hardware import HardwareAccelerator
+from backend.engine.io_handlers.source_resolver import SourceResolver
+from backend.engine.players.terminal_player import TerminalPlayer
+from backend.engine.renderers.file_renderer import FileRenderer
 
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".bmp", ".webp"}
 VIDEO_EXTENSIONS = {".mp4", ".mkv", ".avi", ".mov", ".gif"}

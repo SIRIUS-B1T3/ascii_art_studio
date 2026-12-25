@@ -1,6 +1,6 @@
 import html
-from core.converter import FrameConverter
-from core.constants import MATRIX_FG
+from backend.engine.core.converter import FrameConverter
+from backend.engine.core.constants import MATRIX_FG
 
 TEXT_EXTS = (".txt", ".ansi", ".html")
 

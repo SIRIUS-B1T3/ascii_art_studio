@@ -2,7 +2,7 @@ import os
 import subprocess
 from pathlib import Path
 
-from core.constants import YTDLP_ATTEMPTS
+from backend.engine.core.constants import YTDLP_ATTEMPTS
 
 
 class SourceInfo:

@@ -17,10 +17,10 @@ const Form = (() => {
   function msgBox() { return h('div', { class: 'tf-msg' }); }
   function setMsg(box, wrap, m) {
     const text = m.error || m.warn || m.help || '';
-    box.textContent = text;
+    if (box._t !== text) { box._t = text; box.textContent = text; }   // gereksiz DOM yazımı titreme yapar
     wrap.classList.toggle('has-error', !!m.error);
     wrap.classList.toggle('has-warn', !m.error && !!m.warn);
-    box.hidden = !text;
+    if (box.hidden !== !text) box.hidden = !text;
   }
 
   // ── Metin / sayı / yol / renk / çözünürlük ────────────────────────────────────────────
@@ -48,6 +48,7 @@ const Form = (() => {
     if (f.kind === 'path_in') actions.append(btn('file', 'Dosya seç', pick('open')), btn('folder', 'Klasör seç', pick('folder')));
     if (f.kind === 'path_out') actions.append(btn('save', 'Kaydedilecek dosyayı seç', pick('save')), btn('folder', 'Klasör seç', pick('folder')));
     if (f.kind === 'path_font') actions.append(btn('file', 'Font seç', pick('open')));
+    if (f.kind === 'path_dir') actions.append(btn('folder', 'Klasör seç', pick('folder')));
 
     let swatch;
     if (f.kind === 'color') {
@@ -152,11 +153,11 @@ const Form = (() => {
 
   // ── Açılır seçim ──────────────────────────────────────────────────────────────────────
   function choice(f, ctx) {
-    const sel = h('select', { id: 'f-' + f.key }, ...f.options.map((o) => h('option', { value: o.value }, o.label)));
+    const sel = h('select', { id: 'f-' + f.key }, ...f.options.map((o) => h('option', { value: o.value, disabled: o.disabled ? '' : null }, o.label)));
     const box = msgBox();
     const wrap = h('div', { class: 'tf select', 'data-key': f.key },
       h('div', { class: 'tf-box' }, sel, h('label', { for: sel.id }, f.label), h('span', { class: 'sel-chev', html: icon('expand') })), box);
-    sel.addEventListener('change', () => ctx.onChange(f.key, f.cast === 'int' ? Number(sel.value) : sel.value));
+    sel.addEventListener('change', () => ctx.onChange(f.key, f.cast === 'int' && sel.value !== '' ? Number(sel.value) : sel.value));
     return { wrap, set(v) { sel.value = String(v ?? ''); }, msg: (m) => setMsg(box, wrap, m) };
   }
 
@@ -174,13 +175,13 @@ const Form = (() => {
         if (f.span === 2) c.wrap.classList.add('span-2');
         c.wrap.dataset.field = f.key;
         ctrls[f.key] = c; fields[f.key] = f;
-        c.helpText = f.help || '';
+        c.helpText = (f.inherit && ctx.inheritHelp) ? ctx.inheritHelp(f) : (f.help || '');
         grid.append(c.wrap);
       }
       const card = h('section', { class: 'card' + (sec.collapsed ? ' collapsed' : ''), 'data-sec': sec.id },
         h('button', { class: 'card-head', type: 'button', onclick: () => card.classList.toggle('collapsed') },
           h('span', { class: 'card-ic', html: icon(sec.icon) }), h('h3', {}, sec.title), h('span', { class: 'chev', html: icon('expand') })),
-        h('div', { class: 'card-body' }, h('div', { class: 'card-inner' }, grid)));
+        h('div', { class: 'card-body' }, h('div', { class: 'card-inner' }, sec.desc ? h('p', { class: 'card-desc' }, sec.desc) : null, grid)));
       cards[sec.id] = card;
       root.append(card);
     }

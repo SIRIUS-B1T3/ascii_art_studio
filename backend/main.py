@@ -1,24 +1,50 @@
 import sys
 from pathlib import Path
 
-# ── Motor (worker) modu: paketli sürümde uygulamanın kendisi motor olarak çalışır ─────────────
+# ── Import yollarını tanımla ──────────────────────────────────────────────────
 _HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(_HERE / "engine"))
+for _p in [str(_HERE), str(_HERE / "engine"), str(_HERE / "engine" / "core")]:
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+# ── Motor (worker) modu: paketli sürümde uygulamanın kendisi motor olarak çalışır ─────────────
 if len(sys.argv) > 1 and sys.argv[1] == "--fw-engine":
     sys.argv = [sys.argv[0], *sys.argv[2:]]
-    import engine_cli
+    try:
+        from backend.engine import engine_cli
+    except ImportError:
+        try:
+            from .engine import engine_cli
+        except ImportError:
+            import engine_cli
     engine_cli.main()
     raise SystemExit(0)
 
-from framework import App, RpcError
+from spectra import App, RpcError
 
-try:                                   # üretim (paket) / geliştirme (script) iki çalışma biçimi
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
+
+try:
     from backend import dialogs, studio
+    from backend import preview as pvmod
 except ImportError:
-    import dialogs, studio
+    try:
+        from . import dialogs, studio
+        from . import preview as pvmod
+    except ImportError:
+        import dialogs, studio
+        import preview as pvmod
 
 app = App()
 jobs = studio.JobRunner(app.emit)
+previews = pvmod.PreviewService(app.vfs, app.emit)       # kareler RAM'de (VFS sanal dosya) → res://preview/… ; diske yazılmaz
+# Önizleme işleri ayrı havuzda: ağır kare üretimi / yt-dlp çözümleme RPC havuzunu (start_job, preview…) tıkamasın
+PV_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="fw-preview")
+
+
+async def _pv(fn, *args):
+    return await asyncio.get_running_loop().run_in_executor(PV_POOL, lambda: fn(*args))
 
 
 @app.on_bootstrap
@@ -32,51 +58,161 @@ def bootstrap(ctx):
 @app.on_shutdown
 def shutdown():
     jobs.cancel(force=True)
+    previews.cleanup()
 
 
 # ── Şema / doğrulama ─────────────────────────────────────────────────────────────────────
 @app.bind
 def get_bootstrap() -> dict:
-    """UI'nın çizeceği komut şeması (modlar, çözünürlükler, alanlar) + ortam bilgisi."""
+    """UI'nın çizeceği komut şeması (modlar, çözünürlükler, alanlar) + varsayılan genel ayarlar."""
     return {"schema": studio.SCHEMA, "platform": sys.platform, "frozen": studio.is_frozen()}
 
 
 @app.bind
-def preview(command: str, params: dict) -> dict:
-    """Canlı komut önizlemesi + doğrulama sonucu."""
-    v = studio.validate(command, params)
-    argv = studio.build_argv(command, params)
+def preview(command: str, params: dict, settings: dict | None = None) -> dict:
+    """Eşdeğer komut metni (kopyalamak için) + doğrulama sonucu."""
+    v = studio.validate(command, params, settings)
+    argv = studio.build_argv(command, params, settings)
     return {"text": studio.preview_text(argv), "errors": v["errors"], "warnings": v["warnings"]}
 
 
 # ── İşler ────────────────────────────────────────────────────────────────────────────────
 @app.bind
-def start_job(command: str, params: dict) -> dict:
-    """snapshot/render → arka plan işi (olaylar: job:start|log|progress|done). play → ayrı terminal."""
-    v = studio.validate(command, params)
+def start_job(command: str, params: dict, settings: dict | None = None, terminal: bool = False) -> dict:
+    """snapshot/render → arka plan işi (job:* olayları). play + terminal=True → ayrı terminal penceresi."""
+    v = studio.validate(command, params, settings)
     if v["errors"]:
         raise RpcError("Parametrelerde hata var", code=1002, data=v["errors"])
-    argv = studio.build_argv(command, params)
+    argv = studio.build_argv(command, params, settings)
     try:
         if command == "play":
             return {"mode": "terminal", "terminal": studio.launch_in_terminal(argv)}
-        return {"mode": "job", **jobs.start(command, argv)}
+        return {"mode": "job", **jobs.start(command, argv), "output": studio.compose_output(command, params, settings)}
     except RuntimeError as e:
         raise RpcError(str(e), code=1003)
-
 
 @app.bind
 def update_ytdlp() -> dict:
-    """yt-dlp'yi günceller (YouTube bozulursa ilk çare). İlerleme job:* olaylarıyla gelir."""
-    try:
-        return {"mode": "job", **jobs.start("update-ytdlp", ["--update-ytdlp"])}
-    except RuntimeError as e:
-        raise RpcError(str(e), code=1003)
+    """yt-dlp'yi framework mekanizmasıyla (yoksa motor CLI ile) günceller ve arayüze log/ilerleme basar."""
+    if not hasattr(app, "packages"):
+        try:
+            return {"mode": "job", **jobs.start("update-ytdlp", ["--update-ytdlp"])}
+        except RuntimeError as e:
+            raise RpcError(str(e), code=1003)
 
+    jid = 9999  # Güncelleme için sanal bir iş ID'si
+    app.emit("job:start", {"id": jid, "label": "update-ytdlp"})
+    app.emit("job:log", {"id": jid, "lines": [{"t": "PyPI üzerinden en güncel yt-dlp sürümü denetleniyor...", "lv": "info"}]})
+
+    try:
+        # Framework'ün güvenli PyPI güncelleyicisi
+        res = app.packages.update("yt-dlp")
+
+        # Dönen sonuca göre arayüze log bas
+        # res yapısı: {"updated": bool, "old_version": "...", "version": "...", ...}
+        updated = res.get("updated", False) if isinstance(res, dict) else bool(res)
+        new_ver = res.get("version", "Bilinmiyor") if isinstance(res, dict) else ""
+
+        if updated:
+            app.emit("job:log", {"id": jid, "lines": [{"t": f"[✓] yt-dlp başarıyla güncellendi -> Sürüm: {new_ver}", "lv": "ok"}]})
+        else:
+            app.emit("job:log", {"id": jid, "lines": [{"t": f"[✓] yt-dlp zaten en güncel sürümde ({new_ver}).", "lv": "ok"}]})
+
+        app.emit("job:done", {
+            "id": jid,
+            "ok": True,
+            "code": 0,
+            "cancelled": False,
+            "saw_ok": True,
+            "elapsed": 1.0,
+            "outputs": []
+        })
+        return {"mode": "job", "id": jid, "ok": True, "result": res}
+
+    except Exception as e:
+        app.emit("job:log", {"id": jid, "lines": [{"t": f"[✗] Güncelleme hatası: {e}", "lv": "err"}]})
+        app.emit("job:done", {
+            "id": jid,
+            "ok": False,
+            "code": 1,
+            "cancelled": False,
+            "saw_ok": False,
+            "elapsed": 1.0,
+            "outputs": []
+        })
+        raise RpcError(f"Güncelleme başarısız: {e}", code=1003)
 
 @app.bind
 def cancel_job(force: bool = False) -> bool:
     return jobs.cancel(force)
+
+
+# ── Önizleme (uygulama içi) ──────────────────────────────────────────────────────────────
+def _fail(code: int, message: str, data=None) -> dict:
+    """Beklenen durumlar (stale, geçersiz ayar, kare alınamadı…) HATA olarak fırlatılmaz: dev penceresi her hata yanıtını
+    gösterir. Normal sonuç olarak döner; arayüz `ok: false` görünce kendi mantığıyla ele alır."""
+    return {"ok": False, "code": code, "message": message, "data": data}
+
+
+def _pv_errors(command, params, settings):
+    e = studio.validate(command, params, settings)["errors"]
+    e = {k: m for k, m in e.items() if k in ("source", "mode", "res", "bg", "font", "cols", "gamma", "contrast", "brightness", "color_boost")}
+    return _fail(1002, "Önizleme için ayarlar geçersiz", e) if e else None
+
+
+@app.bind
+async def preview_probe(command: str, params: dict, settings: dict | None = None) -> dict:
+    """Kaynak süresi / en-boy oranı (zaman çubuğu için)."""
+    try:
+        return await _pv(previews.probe, command, params, settings or {})
+    except Exception as e:  # noqa: BLE001
+        return _fail(1005, str(e) or "Kaynak okunamadı")
+
+
+@app.bind
+async def preview_frame(command: str, params: dict, settings: dict | None = None, t: float = 0.0, seq: int = 0, width: int = 1400,
+                        force: bool = False) -> dict:
+    """Ayarlarla tek kare (RAM). Daha yeni istek gelmişse {ok:false, code:1006} döner; UI sessizce yok sayar."""
+    bad = _pv_errors(command, params, settings)
+    if bad:
+        return bad
+    try:
+        return await _pv(previews.frame, command, params, settings or {}, t, seq or None, width, force)
+    except pvmod.Stale:
+        return _fail(1006, "stale")
+    except Exception as e:  # noqa: BLE001
+        return _fail(1005, str(e) or "Kare üretilemedi")
+
+
+@app.bind
+async def preview_clip(command: str, params: dict, settings: dict | None = None, t: float = 0.0,
+                       seconds: float = 5.0, fps: int = 15, width: int = 960, force: bool = False) -> dict:
+    """Kısa önizleme: kareler RAM'de render edilir; aynı ayar önbellekteyse anında döner (cached=True, ready=…).
+    Olaylar: preview:progress · preview:clip-ready · preview:clip-error."""
+    bad = _pv_errors(command, params, settings)
+    if bad:
+        return bad
+    try:
+        return await _pv(previews.clip_start, command, params, settings or {}, t, max(1.0, min(float(seconds), 20.0)), fps, width, force)
+    except Exception as e:  # noqa: BLE001
+        return _fail(1005, str(e) or "Önizleme başlatılamadı")
+
+
+@app.bind
+async def preview_clip_lookup(command: str, params: dict, settings: dict | None = None, t: float = 0.0,
+                              seconds: float = 5.0, fps: int = 15, width: int = 960) -> dict | None:
+    """Bu ayarlarla önceden render edilmiş klip RAM'de varsa döndürür (render ETMEZ); yoksa None."""
+    try:
+        return await _pv(previews.clip_lookup, command, params, settings or {}, t, max(1.0, min(float(seconds), 20.0)), fps, width)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+@app.bind
+def preview_stop() -> bool:
+    """Çalışan klip render'ını iptal eder (RAM'deki hazır klipler korunur)."""
+    previews.stop_clip()
+    return True
 
 
 # ── Araçlar ──────────────────────────────────────────────────────────────────────────────
@@ -92,20 +228,41 @@ def list_encoders(refresh: bool = False) -> dict:
 
 @app.bind
 def pick_path(kind: str, title: str = "", filters: list | None = None, default: str = "") -> str | None:
-    """kind: open | folder | save. İptalde None."""
+    """kind: open | folder | save. İptalde None. Önce Spectra app.system, yoksa yerel dialogs modülü."""
     try:
+        sys_mod = getattr(app, "system", None)
+        if sys_mod is not None:
+            if kind == "folder":
+                return sys_mod.pick_folder(title=title, default=default or None)
+            if kind == "save":
+                return sys_mod.save_file(title=title, filters=filters, default=default or None)
+            return sys_mod.pick_file(title=title, filters=filters, default=default or None)
         return dialogs.pick(kind, title, filters, default)
-    except RuntimeError as e:
+    except Exception as e:
         raise RpcError(str(e), code=1004)
 
 
 @app.bind
 def reveal(path: str) -> bool:
+    sys_mod = getattr(app, "system", None)
+    if sys_mod is not None:
+        try:
+            sys_mod.reveal(path)
+            return True
+        except Exception:
+            pass
     return studio.reveal(path)
 
 
 @app.bind
 def open_path(path: str) -> bool:
+    sys_mod = getattr(app, "system", None)
+    if sys_mod is not None:
+        try:
+            sys_mod.open_path(path)
+            return True
+        except Exception:
+            pass
     return studio.open_path(path)
 
 

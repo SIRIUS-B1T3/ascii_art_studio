@@ -11,12 +11,22 @@ import numpy as np
 #    dönüştürücü, atlas (glif haritası) ve oynatıcı otomatik olarak uyum sağlar.
 # ─────────────────────────────────────────────────────────────────────────────
 CHAR_PRESET_STRINGS = {
+    # Mevcutlar
     "ascii": " .'`^\",:;Il!i><~+_-?][}{1)(|\\/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$",
     "dither": " ░▒▓█",
     "matrix": " .:+=*ﾘｸﾊﾐﾋｰｳｼﾅﾓﾆｻﾜﾂｵﾘｱﾎﾃﾏｹﾒｴｶｷﾑﾕﾗｾﾈｽﾀﾇﾍ#%@",
     "simple": " .:-=+*#%@",
     "blocks_gradual": "  ▂▃▄▅▆▇█",
-    "L": " .ıIlL"
+    "L": " .ıIlL",
+
+    # Yeni Eklenenler
+    "blocks_quadrant": " ▖▗▘▙▚▛▜▟█",
+    "blocks_horizontal": " ▏▎▍▌▋▊▉█",
+    "crosshatch": " .-\\/|X#",
+    "binary": " .01#█",
+    "minimal": " .oO0@",
+    "geometric": " ·•▪■█",
+    "dense": " .:*I$VFNMWQ&@#█"
 }
 
 # Türetilmiş görünümler (elle düzenlenmez)

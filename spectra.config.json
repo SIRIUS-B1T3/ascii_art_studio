@@ -1,0 +1,58 @@
+{
+  "$schema": "./spectra.schema.json",
+  "app": {
+    "id": "com.ascii.studio",
+    "name": "ASCII Studio",
+    "version": "1.0.0"
+  },
+  "window": {
+    "title": "ASCII Studio",
+    "width": 1250,
+    "height": 800,
+    "min_width": 780,
+    "min_height": 520,
+    "decorations": false,
+    "transparent": true,
+    "resizable": true,
+    "devtools": true,
+    "linux_backend": "auto",
+    "linux_gpu": "auto"
+  },
+  "frontend": {
+    "dir": "frontend",
+    "dev_url": null,
+    "types_out": null,
+    "resources_ts_out": null
+  },
+  "backend": {
+    "entry": "backend/main.py",
+    "resources_py_out": "backend/generated_resources.py"
+  },
+  "resources": {
+    "dir": "resources"
+  },
+  "build": {
+    "compiler": "nuitka",
+    "mode": "standalone",
+    "hooks": "build.py",
+    "jobs": "auto",
+    "lto": "auto",
+    "low_memory": "auto",
+    "nuitka_flags": [
+      "--include-package=backend.engine",
+      "--include-package=backend.engine.core",
+      "--include-package=backend.engine.io_handlers",
+      "--include-package=backend.engine.players",
+      "--include-package=backend.engine.renderers"
+    ]
+  },
+  "packages": {
+    "user_dir": true,
+    "external": [
+      {
+        "name": "yt-dlp",
+        "module": "yt_dlp"
+      }
+    ]
+  }
+}
