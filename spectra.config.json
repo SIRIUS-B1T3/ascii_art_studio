@@ -16,7 +16,8 @@
     "resizable": true,
     "devtools": true,
     "linux_backend": "auto",
-    "linux_gpu": "auto"
+    "linux_gpu": "auto",
+    "devtools_in_prod": true
   },
   "frontend": {
     "dir": "frontend",
