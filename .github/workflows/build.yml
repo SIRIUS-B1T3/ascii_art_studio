@@ -41,7 +41,7 @@ jobs:
           restore-keys: ccache-${{ runner.os }}-
 
       - name: Spectra kurulumu
-        run: pip install "https://github.com/SIRIUS-B1T3/spectra/releases/download/v0.5.0/spectra-0.5.0-py3-none-any.whl"
+        run: pip install "https://github.com/SIRIUS-B1T3/spectra/releases/download/v0.5.1/spectra-0.5.1-py3-none-any.whl"
 
       - name: Spectra cross-platform build
         run: spectra build --archive
