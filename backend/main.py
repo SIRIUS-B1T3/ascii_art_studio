@@ -28,17 +28,21 @@ from concurrent.futures import ThreadPoolExecutor
 try:
     from backend import dialogs, studio
     from backend import preview as pvmod
+    from backend import updater as updmod
 except ImportError:
     try:
         from . import dialogs, studio
         from . import preview as pvmod
+        from . import updater as updmod
     except ImportError:
         import dialogs, studio
         import preview as pvmod
+        import updater as updmod
 
 app = App()
 jobs = studio.JobRunner(app.emit)
 previews = pvmod.PreviewService(app.vfs, app.emit)       # kareler RAM'de (VFS sanal dosya) → res://preview/… ; diske yazılmaz
+updater = updmod.UpdateService(app.config.get("app.version") or "0.0.0", app.data_dir, app.emit)
 # Önizleme işleri ayrı havuzda: ağır kare üretimi / yt-dlp çözümleme RPC havuzunu (start_job, preview…) tıkamasın
 PV_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="fw-preview")
 
@@ -59,13 +63,19 @@ def bootstrap(ctx):
 def shutdown():
     jobs.cancel(force=True)
     previews.cleanup()
+    updater.cancel()
 
 
 # ── Şema / doğrulama ─────────────────────────────────────────────────────────────────────
 @app.bind
 def get_bootstrap() -> dict:
     """UI'nın çizeceği komut şeması (modlar, çözünürlükler, alanlar) + varsayılan genel ayarlar."""
-    return {"schema": studio.SCHEMA, "platform": sys.platform, "frozen": studio.is_frozen()}
+    return {
+        "schema": studio.SCHEMA,
+        "platform": sys.platform,
+        "frozen": studio.is_frozen(),
+        "version": updater.current_version,
+    }
 
 
 @app.bind
@@ -264,6 +274,53 @@ def open_path(path: str) -> bool:
         except Exception:
             pass
     return studio.open_path(path)
+
+
+@app.bind
+def open_url(url: str) -> bool:
+    sys_mod = getattr(app, "system", None)
+    if sys_mod is not None:
+        try:
+            sys_mod.open_url(url)
+            return True
+        except Exception:
+            pass
+    import webbrowser
+    return bool(webbrowser.open(url))
+
+
+# ── Uygulama Güncelleme (GitHub Releases) ───────────────────────────────────────────────
+@app.bind
+def update_check() -> dict:
+    """En son GitHub Release sürümünü denetler."""
+    try:
+        return updater.check()
+    except Exception as e:
+        raise RpcError(str(e), code=1010)
+
+
+@app.bind
+def update_download(url: str, name: str, tag: str, size: int = 0) -> dict:
+    """Release arşivini arka planda indirip açar (update:progress | update:ready | update:cancelled | update:error)."""
+    try:
+        return updater.start_download(url, name, tag, size)
+    except Exception as e:
+        raise RpcError(str(e), code=1011)
+
+
+@app.bind
+def update_cancel() -> bool:
+    """Devam eden güncelleme indirmesini iptal eder."""
+    return updater.cancel()
+
+
+@app.bind
+def update_apply() -> dict:
+    """İndirilmiş güncellemeyi uygular (paketli sürümde yeniden başlatır)."""
+    try:
+        return updater.apply(app.quit)
+    except Exception as e:
+        raise RpcError(str(e), code=1012)
 
 
 @app.on("ui-ready")

@@ -1,5 +1,5 @@
 /* ASCII Studio — ana uygulama. Giriş animasyonu (splash.js) aynen korunur; bittiğinde çalışma alanı bağlanır. */
-const LS = { params: 'studio.params.v1', settings: 'studio.settings.v1', ui: 'studio.ui.v1' };
+const LS = { params: 'studio.params.v1', settings: 'studio.settings.v1', ui: 'studio.ui.v1', updater: 'studio.updater.v1' };
 const NAV = [
   { id: 'play', label: 'Oynat', icon: 'play' },
   { id: 'snapshot', label: 'Görüntü', icon: 'image' },
@@ -9,9 +9,11 @@ const NAV = [
 const LOG_MAX = 1500;
 
 const S = {
-  schema: null, bootError: null, page: 'play',
+  schema: null, bootError: null, page: 'play', version: '', frozen: false,
   params: {}, touched: {}, attempted: {}, res: { errors: {}, warnings: {}, text: '' },
   settings: {}, ui: { stageOpen: true, pvMode: {} },
+  updPrefs: { autoCheck: true, skippedTag: '' },
+  upd: { checking: false, info: null, error: '', state: 'idle', progress: null, ready: null, dismissed: false },
   form: null, job: null, logs: [], sys: null, enc: null, encBusy: false,
 };
 let bootPromise = null, saveTimer = null, prevTimer = null, prevSeq = 0, toastTimer = null;
@@ -28,9 +30,12 @@ const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } ca
 function persist() { clearTimeout(saveTimer); saveTimer = setTimeout(() => lsSet(LS.params, { params: S.params, page: S.page }), 300); }
 function saveSettings() { lsSet(LS.settings, S.settings); }
 function saveUi() { lsSet(LS.ui, S.ui); }
+function saveUpdPrefs() { lsSet(LS.updater, S.updPrefs); }
 function initState() {
   const saved = lsGet(LS.params) || {};
   S.settings = { ...S.schema.defaults, ...(lsGet(LS.settings) || {}) };
+  const up = lsGet(LS.updater);
+  S.updPrefs = { autoCheck: up ? up.autoCheck !== false : true, skippedTag: (up && up.skippedTag) || '' };
   const ui = lsGet(LS.ui);
   S.ui = { stageOpen: ui ? ui.stageOpen !== false : innerWidth >= 1010, pvMode: (ui && ui.pvMode) || {} };
   for (const cmd of S.schema.order) {
@@ -135,7 +140,185 @@ function onJobEvents() {
     else toast(p.cancelled ? 'İş durduruldu' : p.ok ? 'Tamamlandı' : 'İş hata ile bitti — günlüğe bakın', 3500);
   });
   Stage.init();
+  Bridge.on('update:progress', (p) => {
+    S.upd.state = p.phase === 'extract' ? 'extracting' : 'downloading';
+    S.upd.progress = p; S.upd.error = ''; paintUpdater();
+  });
+  Bridge.on('update:ready', (r) => {
+    S.upd.state = 'ready'; S.upd.ready = r; S.upd.progress = null; S.upd.error = '';
+    toast(`Güncelleme (${r.tag}) kurulum için hazır`); paintUpdater();
+  });
+  Bridge.on('update:cancelled', () => {
+    S.upd.state = 'idle'; S.upd.progress = null; S.upd.ready = null;
+    toast('Güncelleme iptal edildi', 2400); paintUpdater();
+  });
+  Bridge.on('update:error', (e) => {
+    S.upd.state = 'error'; S.upd.progress = null; S.upd.error = (e && e.message) || 'Güncelleme indirilemedi';
+    toast('Güncelleme hatası: ' + S.upd.error); paintUpdater();
+  });
 }
+
+// ── Otomatik Güncelleme (GitHub Releases) ───────────────────────────────────────────────
+const fmtMB = (b) => (b ? (b / 1048576).toFixed(1) + ' MB' : '');
+const updSkipped = () => !!(S.upd.info && S.upd.info.has_update && S.updPrefs.skippedTag === S.upd.info.tag);
+const updNotify = () => !!(S.upd.info && S.upd.info.has_update && !updSkipped());
+
+async function checkForUpdates(silent = false) {
+  if (S.upd.checking) return;
+  S.upd.checking = true; S.upd.error = ''; paintUpdater();
+  try {
+    const info = await Bridge.call('update_check', {}, { timeout: 25000 });
+    S.upd.info = info;
+    if (info.has_update) S.upd.dismissed = false;
+    else if (!silent) toast(`Uygulama güncel (v${info.current})`, 2600);
+  } catch (e) {
+    S.upd.error = errMsg(e);
+    if (!silent) toast('Güncelleme denetlenemedi: ' + S.upd.error);
+  } finally {
+    S.upd.checking = false; paintUpdater(); renderRail();
+  }
+}
+
+async function startUpdateDownload() {
+  const info = S.upd.info;
+  if (!info || !info.asset) {
+    if (info && info.html_url) Bridge.call('open_url', { url: info.html_url }).catch(() => {});
+    else toast('Bu platform için hazır paket bulunamadı');
+    return;
+  }
+  S.upd.state = 'downloading'; S.upd.error = ''; S.upd.progress = { percent: 0, downloaded: 0, total: info.asset.size || 0, phase: 'download' };
+  S.upd.dismissed = false;
+  if (S.updPrefs.skippedTag === info.tag) { S.updPrefs.skippedTag = ''; saveUpdPrefs(); }
+  paintUpdater(); renderRail();
+  try {
+    await Bridge.call('update_download', { url: info.asset.url, name: info.asset.name, tag: info.tag, size: info.asset.size || 0 });
+  } catch (e) {
+    S.upd.state = 'error'; S.upd.error = errMsg(e); paintUpdater(); toast(S.upd.error);
+  }
+}
+
+function cancelUpdate() {
+  if (S.upd.state === 'downloading' || S.upd.state === 'extracting') {
+    Bridge.call('update_cancel').catch(() => {});
+  } else {
+    S.upd.state = 'idle'; S.upd.ready = null; S.upd.progress = null; S.upd.dismissed = true; paintUpdater();
+  }
+}
+
+function skipCurrentUpdate() {
+  const info = S.upd.info;
+  if (!info) return;
+  S.updPrefs.skippedTag = info.tag; saveUpdPrefs();
+  S.upd.dismissed = true;
+  toast(`${info.tag} sürümü atlandı (Ayarlar'dan geri alabilirsin)`, 3400);
+  paintUpdater(); renderRail();
+}
+
+function unskipUpdate() {
+  S.updPrefs.skippedTag = ''; saveUpdPrefs();
+  S.upd.dismissed = false;
+  paintUpdater(); renderRail();
+}
+
+async function applyUpdate() {
+  try {
+    const r = await Bridge.call('update_apply');
+    if (r && r.restarting) toast('Güncelleme uygulanıyor, uygulama yeniden başlatılıyor…', 5000);
+    else if (r && r.message) toast(r.message, 4500);
+  } catch (e) {
+    toast('Güncelleme uygulanamadı: ' + errMsg(e));
+  }
+}
+
+function paintUpdateBanner() {
+  const host = document.getElementById('update-banner'); if (!host) return;
+  const u = S.upd, info = u.info;
+  const active = u.state === 'downloading' || u.state === 'extracting' || u.state === 'ready';
+  const show = active || (updNotify() && !u.dismissed);
+  host.hidden = !show;
+  if (!show) { host.replaceChildren(); return; }
+
+  const tag = (u.ready && u.ready.tag) || (info && info.tag) || '';
+  const p = u.progress;
+  const head = h('div', { class: 'upd-head' },
+    h('span', { class: 'upd-ic', html: icon(u.state === 'ready' ? 'check' : 'download') }),
+    h('div', { class: 'upd-title' },
+      h('b', {}, u.state === 'ready' ? `Güncelleme hazır (${tag})` : u.state === 'extracting' ? `Paket açılıyor (${tag})…` : u.state === 'downloading' ? `İndiriliyor (${tag})…` : `Yeni sürüm mevcut: ${tag}`),
+      h('small', {}, u.state === 'downloading' && p ? `${Math.round(p.percent || 0)}%${p.total ? ` · ${fmtMB(p.downloaded)} / ${fmtMB(p.total)}` : ''}`
+        : u.state === 'ready' ? (S.frozen ? 'Uygulamak için yeniden başlatın.' : 'Geliştirme modu: klasörü açabilirsiniz.')
+        : info && info.asset ? `Mevcut: v${info.current} · ${fmtMB(info.asset.size)}` : `Mevcut: v${S.version}`)),
+    !active ? h('button', { class: 'icon-btn small', type: 'button', title: 'Daha sonra', html: icon('close'), onclick: () => { S.upd.dismissed = true; paintUpdateBanner(); } }) : null);
+
+  const bar = (u.state === 'downloading' || u.state === 'extracting')
+    ? h('div', { class: 'progress' + (u.state === 'extracting' || !(p && p.total) ? ' indet' : '') }, h('i', { style: `width:${p ? p.percent : 0}%` }))
+    : null;
+
+  const actions = h('div', { class: 'upd-actions' });
+  if (u.state === 'downloading' || u.state === 'extracting') {
+    actions.append(h('button', { class: 'btn tonal small', type: 'button', onclick: cancelUpdate, html: icon('close') + '<span>İptal</span>' }));
+  } else if (u.state === 'ready') {
+    actions.append(
+      h('button', { class: 'btn filled small', type: 'button', onclick: applyUpdate, html: icon('replay') + `<span>${S.frozen ? 'Yeniden başlat ve güncelle' : 'Klasörü aç'}</span>` }),
+      h('button', { class: 'btn text small', type: 'button', onclick: cancelUpdate }, 'İptal'));
+  } else {
+    actions.append(
+      h('button', { class: 'btn filled small', type: 'button', onclick: startUpdateDownload, html: icon('download') + '<span>Güncelle</span>' }),
+      h('button', { class: 'btn text small', type: 'button', onclick: skipCurrentUpdate }, 'Bu sürümü atla'));
+  }
+  host.replaceChildren(head, ...[bar, actions].filter(Boolean));
+}
+
+function paintSettingsUpdater() {
+  const host = document.getElementById('settings-updater'); if (!host) return;
+  const u = S.upd, info = u.info, p = u.progress, skipped = updSkipped();
+  const busy = u.state === 'downloading' || u.state === 'extracting';
+
+  let statusText = `Mevcut sürüm: v${S.version || '—'}`;
+  let chip = null;
+  if (u.checking) statusText += ' · GitHub Releases denetleniyor…';
+  else if (u.error) chip = h('span', { class: 'status-chip err' }, u.error);
+  else if (u.state === 'ready') chip = h('span', { class: 'status-chip ok' }, `${u.ready.tag} kuruluma hazır`);
+  else if (info && info.has_update) chip = h('span', { class: 'status-chip ' + (skipped ? 'warn' : 'ok') }, skipped ? `${info.tag} atlandı` : `Yeni sürüm: ${info.tag}`);
+  else if (info) chip = h('span', { class: 'status-chip ok' }, 'Güncel');
+
+  const autoSw = h('label', { class: 'switch-row', for: 'f-upd-auto' },
+    h('span', { class: 'sw-text' }, h('b', {}, 'Açılışta güncellemeleri otomatik denetle'), h('small', {}, 'Yeni sürüm çıktığında uygulama içinde bildirim gösterir.')),
+    h('span', { class: 'switch' }, h('input', { type: 'checkbox', id: 'f-upd-auto', role: 'switch', checked: S.updPrefs.autoCheck ? '' : null,
+      onchange: (e) => { S.updPrefs.autoCheck = e.target.checked; saveUpdPrefs(); } }),
+      h('span', { class: 'track' }, h('span', { class: 'thumb', html: icon('check') }))));
+
+  const bar = busy ? h('div', { class: 'busy' },
+    h('div', { class: 'progress' + (u.state === 'extracting' || !(p && p.total) ? ' indet' : '') }, h('i', { style: `width:${p ? p.percent : 0}%` })),
+    h('small', { class: 'muted' }, u.state === 'extracting' ? 'Paket açılıyor…' : `${Math.round((p && p.percent) || 0)}%${p && p.total ? ` · ${fmtMB(p.downloaded)} / ${fmtMB(p.total)}` : ''}`)) : null;
+
+  const btns = h('div', { class: 'upd-actions' });
+  if (busy) {
+    btns.append(h('button', { class: 'btn tonal small', type: 'button', onclick: cancelUpdate, html: icon('close') + '<span>İndirmeyi iptal et</span>' }));
+  } else if (u.state === 'ready') {
+    btns.append(
+      h('button', { class: 'btn filled small', type: 'button', onclick: applyUpdate, html: icon('replay') + `<span>${S.frozen ? 'Yeniden başlat ve güncelle' : 'İndirilen klasörü aç'}</span>` }),
+      h('button', { class: 'btn text small', type: 'button', onclick: cancelUpdate }, 'İptal'));
+  } else {
+    btns.append(h('button', { class: 'btn tonal small', type: 'button', disabled: u.checking, onclick: () => checkForUpdates(false),
+      html: icon('replay') + `<span>${u.checking ? 'Denetleniyor…' : 'Güncellemeleri denetle'}</span>` }));
+    if (info && info.has_update) {
+      btns.append(h('button', { class: 'btn filled small', type: 'button', onclick: startUpdateDownload,
+        html: icon('download') + `<span>${info.tag} sürümünü indir${info.asset ? ' (' + fmtMB(info.asset.size) + ')' : ''}</span>` }));
+      if (skipped) btns.append(h('button', { class: 'btn text small', type: 'button', onclick: unskipUpdate }, 'Atlamayı kaldır'));
+      else btns.append(h('button', { class: 'btn text small', type: 'button', onclick: skipCurrentUpdate }, 'Bu sürümü atla'));
+    }
+    if (info && info.html_url) {
+      btns.append(h('button', { class: 'btn text small', type: 'button', onclick: () => Bridge.call('open_url', { url: info.html_url }).catch(() => {}),
+        html: icon('open') + '<span>Sürüm notları</span>' }));
+    }
+  }
+
+  host.replaceChildren(
+    h('div', { class: 'upd-status-row' }, h('span', { class: 'muted' }, statusText), chip),
+    ...[bar, btns, autoSw].filter(Boolean));
+}
+
+function paintUpdater() { paintUpdateBanner(); paintSettingsUpdater(); }
 
 // ── Günlük (log) görünümü ───────────────────────────────────────────────────────────────
 function logEls() { return [...document.querySelectorAll('.log')]; }
@@ -326,18 +509,21 @@ function renderSettingsPage() {
     h('span', { class: 'sw-text' }, h('b', {}, 'Animasyonları azalt'), h('small', {}, 'Geçiş efektlerini kapatır (varsayılan: açık). Efektleri görmek istersen kapat; hover’da titreme olursa tekrar aç.')),
     h('span', { class: 'switch' }, h('input', { type: 'checkbox', id: 'f-reduce', role: 'switch', checked: p.reduce ? '' : null, onchange: (e) => Theme.set({ reduce: e.target.checked }) }),
       h('span', { class: 'track' }, h('span', { class: 'thumb', html: icon('check') }))));
+  const updHost = h('div', { class: 'stack', id: 'settings-updater' });
+  queueMicrotask(paintSettingsUpdater);
   return h('div', { class: 'page single' }, h('div', { class: 'pane scroll' },
     h('header', { class: 'page-head' }, h('h1', {}, 'Ayarlar'), h('p', {}, 'Genel varsayılanlar. Her işte “Bu işe özel” bölümünden tek tek ezilebilir.')),
     h('div', { class: 'tools' }, form.root,
+      toolCard('download', 'Güncellemeler', 'GitHub Releases üzerinden otomatik sürüm denetimi ve kurulum', updHost),
       toolCard('palette', 'Tema', 'Material You renkleri tohum renkten üretilir', h('div', { class: 'stack' }, h('div', { class: 'field-label' }, 'Mod'), seg, h('div', { class: 'field-label' }, 'Vurgu rengi'), sw, reduce)),
-      toolCard('info', 'Hakkında', 'ASCII Studio', h('p', { class: 'muted' }, 'Terminal tabanlı ASCII motorunun masaüstü arayüzü. Önizleme kareleri RAM’de üretilir ve diske yazılmaz; “Komutu kopyala” düğmesi eşdeğer CLI çağrısını panoya alır.')))));
+      toolCard('info', 'Hakkında', `ASCII Studio${S.version ? ' · v' + S.version : ''}`, h('p', { class: 'muted' }, 'Terminal tabanlı ASCII motorunun masaüstü arayüzü. Önizleme kareleri RAM’de üretilir ve diske yazılmaz; “Komutu kopyala” düğmesi eşdeğer CLI çağrısını panoya alır.')))));
 }
 
 // ── Kabuk / sahne ───────────────────────────────────────────────────────────────────────
 function renderRail() {
-  const item = (n) => h('button', { class: 'rail-item', type: 'button', 'aria-current': String(S.page === n.id), onclick: () => go(n.id) },
+  const item = (n) => h('button', { class: 'rail-item' + (n.badge ? ' has-badge' : ''), type: 'button', 'aria-current': String(S.page === n.id), onclick: () => go(n.id) },
     h('span', { class: 'pill', html: icon(n.icon) }), h('span', { class: 'rail-label' }, n.label));
-  document.getElementById('rail').replaceChildren(h('div', { class: 'rail-top' }, NAV.map(item)), h('div', { class: 'rail-bottom' }, item({ id: 'settings', label: 'Ayarlar', icon: 'settings' })));
+  document.getElementById('rail').replaceChildren(h('div', { class: 'rail-top' }, NAV.map(item)), h('div', { class: 'rail-bottom' }, item({ id: 'settings', label: 'Ayarlar', icon: 'settings', badge: updNotify() })));
 }
 function renderPage(animate = true) {
   const stage = document.getElementById('stage'); if (!stage) return;
@@ -358,9 +544,14 @@ function mountStudioWorkspace() {
   const viewport = document.getElementById('app-viewport');
   const scene = h('section', { id: 'studio-scene', class: 'scene studio-workspace', style: 'opacity:0;transition:opacity .3s ease' },
     h('nav', { id: 'rail', class: 'rail', 'aria-label': 'Ana gezinme' }), h('main', { id: 'stage', class: 'stage' }),
+    h('aside', { id: 'update-banner', class: 'upd-banner', hidden: true, role: 'region', 'aria-label': 'Uygulama güncellemesi' }),
     h('div', { id: 'snackbar', class: 'snackbar', role: 'status', 'aria-live': 'polite' }));
   viewport.append(scene);
-  bootPromise.then(() => { renderPage(); requestAnimationFrame(() => { scene.style.opacity = '1'; }); })
+  bootPromise.then(() => {
+    renderPage();
+    requestAnimationFrame(() => { scene.style.opacity = '1'; });
+    if (!S.bootError && S.updPrefs.autoCheck) setTimeout(() => checkForUpdates(true), 1500);
+  })
     .then(() => Bridge.emit('ui-ready', { status: 'workspace-mounted' }));
 }
 function startSplashFlow() {
@@ -374,7 +565,7 @@ function startSplashFlow() {
 async function boot() {
   try {
     const r = await Bridge.call('get_bootstrap');
-    S.schema = r.schema; initState(); onJobEvents();
+    S.schema = r.schema; S.version = r.version || ''; S.frozen = !!r.frozen; initState(); onJobEvents();
   } catch (e) { S.bootError = errMsg(e); }
 }
 

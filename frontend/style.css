@@ -427,6 +427,25 @@ kbd { font: 12px var(--font-mono); padding: 3px 9px; border-radius: 7px; backgro
 .player.fs .icon-btn, .player.fs .tl { color: #eee; }
 .keys-hint { font-size: 11.5px; line-height: 1.5; color: var(--md-on-surface-variant); padding: 0 4px; }
 
+/* ── Otomatik Güncelleme Banner & Ayarlar ───────────────────────────────── */
+.rail-item.has-badge .pill { position: relative; }
+.rail-item.has-badge .pill::after { content: ''; position: absolute; top: 4px; right: 12px; width: 8px; height: 8px; border-radius: 50%; background: var(--md-primary); box-shadow: 0 0 0 2px var(--md-surface-container-low); }
+.upd-banner {
+  position: absolute; right: 20px; bottom: 20px; z-index: 2500; width: min(390px, calc(100% - 40px));
+  display: grid; gap: 10px; padding: 14px 16px; border-radius: 20px;
+  background: var(--md-surface-container-high); border: 1px solid var(--md-outline-variant);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .38); animation: pageIn .25s var(--ease);
+}
+.upd-head { display: flex; align-items: center; gap: 12px; }
+.upd-ic { width: 34px; height: 34px; border-radius: 12px; display: grid; place-items: center; flex: none; background: var(--md-primary-container); color: var(--md-on-primary-container); }
+.upd-ic .ic { width: 20px; height: 20px; }
+.upd-title { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.upd-title b { font-weight: 500; font-size: 14px; }
+.upd-title small { color: var(--md-on-surface-variant); font-size: 12px; }
+.upd-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.upd-banner .progress { margin: 2px 0; }
+.upd-status-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
 @media (prefers-reduced-motion: reduce) { * { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
 
 /* ==========================================================================
