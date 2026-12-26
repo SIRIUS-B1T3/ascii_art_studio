@@ -44,8 +44,7 @@
       "--include-package=backend.engine.core",
       "--include-package=backend.engine.io_handlers",
       "--include-package=backend.engine.players",
-      "--include-package=backend.engine.renderers",
-      "--include-package-data=certifi"
+      "--include-package=backend.engine.renderers"
     ]
   },
   "packages": {

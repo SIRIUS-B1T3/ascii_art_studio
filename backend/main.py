@@ -1,33 +1,5 @@
-import os
 import sys
 from pathlib import Path
-
-
-def _ensure_ssl_certs() -> None:
-    """Paketli (Nuitka) ikilide OpenSSL CA yolu bulunamazsa certifi veya sistem CA paketini bağla."""
-    cur = os.environ.get("SSL_CERT_FILE")
-    if cur and os.path.isfile(cur):
-        return
-    candidates: list[str] = []
-    try:
-        import certifi
-        candidates.append(certifi.where())
-    except Exception:
-        pass
-    candidates.extend([
-        "/etc/ssl/certs/ca-certificates.crt",   # Debian/Ubuntu/Arch
-        "/etc/pki/tls/certs/ca-bundle.crt",     # Fedora/RHEL
-        "/etc/ssl/ca-bundle.pem",               # openSUSE
-        "/etc/ssl/cert.pem",                    # macOS / Alpine
-    ])
-    for path in candidates:
-        if path and os.path.isfile(path):
-            os.environ["SSL_CERT_FILE"] = path
-            os.environ.setdefault("REQUESTS_CA_BUNDLE", path)
-            return
-
-
-_ensure_ssl_certs()
 
 # ── Import yollarını tanımla ──────────────────────────────────────────────────
 _HERE = Path(__file__).resolve().parent

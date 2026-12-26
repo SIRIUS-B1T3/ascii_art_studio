@@ -17,33 +17,6 @@ if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
 
-def _ensure_ssl_certs() -> None:
-    """Paketli (Nuitka) ikilide OpenSSL CA yolu bulunamazsa certifi veya sistem CA paketini bağla."""
-    cur = os.environ.get("SSL_CERT_FILE")
-    if cur and os.path.isfile(cur):
-        return
-    candidates = []
-    try:
-        import certifi
-        candidates.append(certifi.where())
-    except Exception:
-        pass
-    candidates.extend([
-        "/etc/ssl/certs/ca-certificates.crt",
-        "/etc/pki/tls/certs/ca-bundle.crt",
-        "/etc/ssl/ca-bundle.pem",
-        "/etc/ssl/cert.pem",
-    ])
-    for path in candidates:
-        if path and os.path.isfile(path):
-            os.environ["SSL_CERT_FILE"] = path
-            os.environ.setdefault("REQUESTS_CA_BUNDLE", path)
-            return
-
-
-_ensure_ssl_certs()
-
-
 # ==========================================
 # 1. ANA UYGULAMA & MODÜLLER
 # ==========================================
