@@ -3,7 +3,7 @@
   "app": {
     "id": "com.ascii.studio",
     "name": "ASCII Studio",
-    "version": "1.0.0"
+    "version": "1.0.1"
   },
   "window": {
     "title": "ASCII Studio",
@@ -44,7 +44,8 @@
       "--include-package=backend.engine.core",
       "--include-package=backend.engine.io_handlers",
       "--include-package=backend.engine.players",
-      "--include-package=backend.engine.renderers"
+      "--include-package=backend.engine.renderers",
+      "--include-package-data=certifi"
     ]
   },
   "packages": {
