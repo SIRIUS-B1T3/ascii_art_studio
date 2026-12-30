@@ -147,6 +147,15 @@ ascii_art_studio/
 
 ---
 
+## Yenilikler (`v1.0.3`)
+
+- **Düşük RAM Tüketimi & Erken Tahliye:** Önizleme klip önbelleği optimize edildi (`clip: 1`, `still: 4`); yeni klip render'ına başlarken eski klip kareleri önceden temizlenerek tepe RAM sıçramaları giderildi.
+- **Linux `glibc` Bellek İadesi (`malloc_trim`):** Klip tahliyesi ve temizlik sonrasında serbest bırakılan bellek blokları işletim sistemine anında iade edilir.
+- **Hızlı Mod Geçişleri:** `FileRenderer` glif atlası ve font boyutu önbelleklenerek görsel mod değişimlerinde yeniden oluşturma maliyeti kaldırıldı.
+- **Spectra `v0.6.8` Altyapısı:** En güncel masaüstü Spectra sürümüyle (Linux, Windows, macOS) derlenir.
+
+---
+
 ## Lisans
 
 Bu proje **GNU General Public License v3.0 (GPL-3.0)** ile lisanslanmıştır. Ayrıntılar için [LICENSE](LICENSE) dosyasına bakın.

@@ -7,11 +7,13 @@ eskileri bellekten atılır. <video> kullanılmaz: kare dizisi arayüzde canvas'
 """
 from __future__ import annotations
 
+import ctypes
 import hashlib
 import io
 import json
 import os
 import subprocess
+import sys
 import threading
 import time
 from collections import OrderedDict
@@ -54,6 +56,20 @@ except ImportError:
         from renderers.file_renderer import FileRenderer
 
 _NOWIN = {"creationflags": subprocess.CREATE_NO_WINDOW} if studio.IS_WIN else {}
+_LIBC = None
+
+
+def _malloc_trim() -> None:
+    """Linux glibc malloc arenalarındaki boş blokları işletim sistemine iade eder (RSS düşürür)."""
+    if not sys.platform.startswith("linux"):
+        return
+    global _LIBC
+    try:
+        if _LIBC is None:
+            _LIBC = ctypes.CDLL("libc.so.6")
+        _LIBC.malloc_trim(0)
+    except Exception:
+        pass
 
 
 def _expiry(url: str) -> float | None:
@@ -106,13 +122,25 @@ class PreviewService:
         Image.fromarray(arr).save(buf, "JPEG", quality=quality)
         return buf.getvalue()
 
-    LIMITS = {"still": 8, "clip": 2}                      # önbellekte tutulacak en fazla kare / klip sayısı
+    LIMITS = {"still": 4, "clip": 1}                      # önbellekte tutulacak en fazla kare / klip sayısı
 
     def cleanup(self) -> None:
         self.stop_clip()
         with self._clock:
             for k in list(self._cache):
                 self._cdel(k)
+        _malloc_trim()
+
+    def _evict_kind(self, kind: str, keep: int = 0) -> None:
+        """Yeni klip üretilmeden önce eski klip karelerini önceden tahliye eder (tepe RAM sıçramasını önler)."""
+        evicted = False
+        with self._clock:
+            same = [k for k, e in self._cache.items() if e["kind"] == kind]
+            while len(same) > keep:
+                self._cdel(same.pop(0))
+                evicted = True
+        if evicted:
+            _malloc_trim()
 
     def _cget(self, key: str):
         with self._clock:
@@ -138,7 +166,10 @@ class PreviewService:
         with self._clock:
             e = self._cache.pop(key, None)
             if e:
+                had_many = len(e["names"]) > 4
                 self._drop(list(e["names"]))
+                if had_many:
+                    _malloc_trim()
 
     @staticmethod
     def _pq(v: dict) -> int:
@@ -257,14 +288,19 @@ class PreviewService:
             bg = v.get("bg") or ""
             font = v.get("font") or ""
             mode = v.get("mode") or "ascii"
-            rkey = (src, mode, font, bg, tone.invert)
+            # Atlas tüm karakter + braille gliflerini içerdiği için mod değişiminde FileRenderer yeniden kurulmaz
+            rkey = (src, font, bg, tone.invert)
             if not self._rc or self._rc[0] != rkey:
                 self._rc = (rkey, self._renderer(info, v, tone))
             r = self._rc[1]
+            r.mode = mode
             r.tone = tone
             cols = int(v.get("cols") or 120)
             aspect = float(info.aspect_ratio or 16 / 9)
-            r._fit_font_to_resolution(cols, width, max(2, int(width / aspect)))
+            fit_key = (cols, width, round(aspect, 4))
+            if getattr(r, "_pv_fit_key", None) != fit_key:
+                r._fit_font_to_resolution(cols, width, max(2, int(width / aspect)))
+                r._pv_fit_key = fit_key
             in_cols, in_rows, _, _ = r._calculate_dimensions(cols)
             frame = self._grab(info, t, in_cols, in_rows)
             if frame is None:                                  # akış linki süresi dolmuş / geçersiz olabilir → yeniden çözümle, bir kez daha dene
@@ -311,6 +347,8 @@ class PreviewService:
                 return {"session": 0, "cached": True, "ready": hit["payload"], "fps": fps, "seconds": float(seconds)}
         else:
             self._cdel(key)
+        # Yeni klip başlamadan önce mevcut klip önbelleğini temizle (aynı anda birden fazla klip RAM'de birikmesin)
+        self._evict_kind("clip", keep=0)
         info = self._info(src, self._pq(v), v.get("cookies_from_browser") or "")
         if info.duration:
             t = max(0.0, min(float(t), max(0.0, float(info.duration) - 0.5)))
